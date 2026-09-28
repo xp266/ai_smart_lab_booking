@@ -1,0 +1,56 @@
+/* 登录 / 注册页共用样式
+   由 Login.vue、Register.vue 通过 import 引入（全局生效，类名以 auth- 前缀避免冲突） */
+
+.auth-page {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 24px;
+  box-sizing: border-box;
+  background-color: #f5f7fa;
+}
+
+.auth-card {
+  width: 420px;
+  max-width: 100%;
+  padding: 40px 36px 28px;
+  box-sizing: border-box;
+  background-color: #ffffff;
+  border-radius: 8px;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
+}
+
+.auth-title {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 700;
+  text-align: center;
+  color: #303133;
+}
+
+.auth-subtitle {
+  margin: 10px 0 32px;
+  font-size: 14px;
+  text-align: center;
+  color: #909399;
+}
+
+.auth-submit {
+  width: 100%;
+}
+
+.auth-footer {
+  font-size: 14px;
+  text-align: right;
+  color: #909399;
+}
+
+.auth-link {
+  color: #409eff;
+  text-decoration: none;
+}
+
+.auth-link:hover {
+  text-decoration: underline;
+}
