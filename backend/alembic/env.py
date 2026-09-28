@@ -21,7 +21,9 @@ from app.models import Base  # noqa: E402
 config = context.config
 
 # 从 .env 注入数据库连接串，密码不落在 alembic.ini 里
-config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
+# 转义 % 号：configparser 会对 % 做插值，URL 编码后的密码（如 %40）会触发
+# ValueError: invalid interpolation syntax
+config.set_main_option("sqlalchemy.url", settings.DATABASE_URL.replace("%", "%%"))
 
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.

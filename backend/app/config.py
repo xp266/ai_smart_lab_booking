@@ -38,6 +38,20 @@ class Settings(BaseSettings):
             return [item.strip() for item in value.split(",") if item.strip()]
         return value
 
+    @field_validator("JWT_SECRET_KEY")
+    @classmethod
+    def _validate_jwt_secret(cls, value: str) -> str:
+        """拒绝空密钥或过短密钥。
+
+        空密钥可被任意攻击者离线签发 token，必须启动即失败，
+        而不是等到线上被伪造才暴露。
+        """
+        if not value.strip():
+            raise ValueError("JWT_SECRET_KEY 不能为空，请配置足够随机的密钥")
+        if len(value) < 32:
+            raise ValueError("JWT_SECRET_KEY 长度至少 32 位，请更换更强的密钥")
+        return value
+
 
 @lru_cache
 def get_settings() -> Settings:
