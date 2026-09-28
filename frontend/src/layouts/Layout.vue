@@ -2,7 +2,10 @@
   <div>
     <el-container style="min-height: 100vh;">
       <el-header style="display: flex;align-items: center;background-color: #ffffff;border-bottom: 1px solid #e4e7ed;">
-        <div style="color: #000000;align-items: center;font-size: 25px;font-weight: bold;">实验室智能预约系统</div>
+        <div style="display: flex;align-items: center;gap: 10px;color: #000000;font-size: 25px;font-weight: bold;">
+          <img src="/logo.png" alt="实验室智能预约系统" style="display: block;width: 36px;height: 36px;object-fit: contain;" />
+          <span>实验室智能预约系统</span>
+        </div>
       </el-header>
       <el-container>
         <el-aside width="200px">
