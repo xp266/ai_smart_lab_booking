@@ -1,1 +1,3 @@
-"""实验室智能预约系统 - 后端应用包。"""
+from .models import Base, User
+
+__all__ = ["Base", "User"]
