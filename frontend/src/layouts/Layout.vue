@@ -6,6 +6,21 @@
           <img class="brand-logo" src="/logo.png" alt="实验室智能预约系统" />
           <span>实验室智能预约系统</span>
         </div>
+
+        <el-dropdown class="user-dropdown" trigger="click" @command="handleCommand">
+          <span class="user-trigger">
+            <el-avatar :size="32" :src="userStore.user?.avatar ?? undefined">
+              {{ avatarText }}
+            </el-avatar>
+            <span class="user-name">{{ userStore.displayName }}</span>
+            <el-icon class="user-arrow"><ArrowDown /></el-icon>
+          </span>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="logout" :icon="SwitchButton">退出登录</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
       </el-header>
       <el-container>
         <el-aside width="200px">
@@ -38,10 +53,48 @@
 
 
 <script setup lang="ts">
-import { Menu, House, Setting, User } from '@element-plus/icons-vue'
-import { useRoute } from 'vue-router'
+import { computed, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { ArrowDown, Menu, House, Setting, SwitchButton, User } from '@element-plus/icons-vue'
+
+import { useUserStore } from '@/stores/user'
 
 const route = useRoute()
+const router = useRouter()
+const userStore = useUserStore()
+
+/** 头像无图时用姓名首字占位 */
+const avatarText = computed(() => userStore.displayName.slice(0, 1))
+
+const handleCommand = async (command: string) => {
+  if (command !== 'logout') return
+
+  try {
+    await ElMessageBox.confirm('确定要退出登录吗？', '提示', {
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+      type: 'warning',
+    })
+  } catch {
+    // 用户取消
+    return
+  }
+
+  userStore.logout()
+  ElMessage.success('已退出登录')
+  await router.replace('/login')
+}
+
+// 刷新后仅有本地缓存时，向服务端校验登录态并同步最新信息
+onMounted(async () => {
+  if (!userStore.isLoggedIn) return
+  try {
+    await userStore.fetchUserInfo()
+  } catch {
+    // token 失效已由响应拦截器统一处理跳转，此处无需额外提示
+  }
+})
 </script>
 
 <style scoped>
@@ -52,6 +105,7 @@ const route = useRoute()
 .layout-header {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   background-color: #ffffff;
   border-bottom: 1px solid #e4e7ed;
 }
@@ -70,6 +124,35 @@ const route = useRoute()
   width: 36px;
   height: 36px;
   object-fit: contain;
+}
+
+.user-dropdown {
+  cursor: pointer;
+}
+
+.user-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  color: #303133;
+  font-size: 14px;
+  outline: none;
+  transition: background-color 0.2s;
+}
+
+.user-trigger:hover {
+  background-color: #f5f7fa;
+}
+
+.user-name {
+  font-weight: 500;
+}
+
+.user-arrow {
+  color: #909399;
+  font-size: 12px;
 }
 
 .layout-menu {

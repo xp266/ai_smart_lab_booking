@@ -1,0 +1,48 @@
+/** 与后端 app/schemas 对应的类型定义 */
+
+/** 统一响应信封，对应后端 app/common/response.py */
+export interface ApiResponse<T = unknown> {
+  code: number
+  message: string
+  data: T
+}
+
+/** 参数校验失败时 data 的结构 */
+export interface FieldError {
+  field: string
+  message: string
+}
+
+/** 对应后端 UserResponse */
+export interface UserInfo {
+  id: number
+  username: string
+  name: string
+  role: string
+  phone: string | null
+  email: string | null
+  avatar: string | null
+  signature: string | null
+  status: number
+}
+
+/** 对应后端 LoginResponse，注册接口返回结构相同 */
+export interface AuthResult {
+  token: string
+  user: UserInfo
+}
+
+/** 对应后端 LoginRequest */
+export interface LoginPayload {
+  username: string
+  password: string
+}
+
+/** 对应后端 RegisterRequest */
+export interface RegisterPayload {
+  username: string
+  password: string
+  name?: string
+  email?: string
+  phone?: string
+}
