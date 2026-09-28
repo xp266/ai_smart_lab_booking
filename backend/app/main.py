@@ -39,8 +39,6 @@ app.include_router(user_router)
 
 # 注册异常处理器
 app.add_exception_handler(BusinessException, business_exception_handler)
-# 使用 Starlette 的 HTTPException：FastAPI 的 HTTPException 继承自它，
-# 注册父类才能同时接住框架层抛出的 404 / 405
 app.add_exception_handler(HTTPException, http_exception_handler)
 app.add_exception_handler(RequestValidationError, validation_exception_handler)
 

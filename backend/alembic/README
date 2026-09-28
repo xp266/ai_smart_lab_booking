@@ -1,1 +1,30 @@
 Generic single-database configuration with an async dbapi.
+
+# 数据库迁移工具 Alembic
+## 安装与初始化
+(venv) $ pip install alembic
+(venv) $ alembic init alembic
+
+# 目录结构
+alembic/
+├── versions/          # 迁移脚本存放目录
+├── env.py             # 迁移环境配置（需手动修改）
+└── script.py.mako     # 迁移脚本模板
+alembic.ini            # Alembic 配置文件
+
+# 导入所有模型，确保 Base.metadata 包含它们
+# 核心配置，必须设置为模型的元数据
+```python
+target_metadata = Base.metadata
+```
+
+# 迁移三步曲
+1. 生成迁移脚本
+```bash
+alembic revision --autogenerate -m "描述"
+```
+2. 执行迁移
+```bash
+alembic upgrade head
+```
+3. 验证迁移结果
