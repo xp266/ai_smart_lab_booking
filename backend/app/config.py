@@ -1,7 +1,9 @@
 from functools import lru_cache
 from pathlib import Path
+from typing import Annotated
 
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 # 后端根目录
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -17,12 +19,24 @@ class Settings(BaseSettings):
 
     APP_NAME: str
     DEBUG: bool
-    
+
     DATABASE_URL: str
+
+    # 跨域白名单，逗号分隔；留空则不启用 CORS 中间件
+    # NoDecode 关闭默认的 JSON 解析，交由下方校验器按逗号切分
+    CORS_ORIGINS: Annotated[list[str], NoDecode] = []
 
     JWT_SECRET_KEY: str
     JWT_ALGORITHM: str = "HS256"
     JWT_EXPIRE_HOURS: int = 24
+
+    @field_validator("CORS_ORIGINS", mode="before")
+    @classmethod
+    def _split_cors_origins(cls, value: object) -> object:
+        """支持 `a,b` 形式的逗号分隔写法，同时兼容真正的列表。"""
+        if isinstance(value, str):
+            return [item.strip() for item in value.split(",") if item.strip()]
+        return value
 
 
 @lru_cache
