@@ -15,9 +15,14 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    DATABASE_URL: str
     APP_NAME: str
     DEBUG: bool
+    
+    DATABASE_URL: str
+
+    JWT_SECRET_KEY: str
+    JWT_ALGORITHM: str = "HS256"
+    JWT_EXPIRE_HOURS: int = 24
 
 
 @lru_cache

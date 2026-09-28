@@ -7,6 +7,9 @@ from app.database import get_db
 from app.models.user import User
 from app.schemas.auth import LoginRequest
 from app.schemas.user import UserResponse
+from app.utils.jwt import create_access_token
+from app.schemas.auth import LoginResponse
+
 
 router = APIRouter(prefix="/api/auth", tags=["权限验证"])
 
@@ -25,10 +28,13 @@ async def login(data: LoginRequest, db: AsyncSession = Depends(get_db)):
     if user.status != 1:
         return {"code": 400, "message": "账号已被禁用"}
 
+    # 创建token
+    token = create_access_token(user.id)
+
     return {
         "code": 200,
         "message": "操作成功",
-        "data": UserResponse.model_validate(user),
+        "data": LoginResponse(token=token, user=UserResponse.model_validate(user)),
     }
 
 
