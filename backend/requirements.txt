@@ -1,0 +1,15 @@
+# Web 框架
+fastapi[all]==0.141.1
+
+# ASGI 服务器[standard] 附带热重与 WebSocket 支持
+uvicorn[standard]==0.54.0
+
+# mysql 数据库
+sqlalchemy[asyncio]==2.1.1
+aiomysql==0.3.2
+
+# 数据库迁移
+alembic==1.20.0
+
+# 配置管理
+pydantic-settings==2.15.0
