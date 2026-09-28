@@ -1,40 +1,67 @@
-from fastapi import HTTPException, Request
+import logging
+
+from fastapi import Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.common.response import Response
 
-class BusinessException(Exception):
-    """自定义的业务异常"""
+logger = logging.getLogger(__name__)
 
-    def __init__(self, message: str, code: int = 500):
+
+class BusinessException(Exception):
+    """业务异常。
+
+    - code: 业务码
+    - status_code: 响应的 HTTP 状态码
+    """
+
+    def __init__(self, message: str, code: int = 400, status_code: int | None = None):
         self.message = message
         self.code = code
+        if status_code is None:
+            status_code = code if 100 <= code <= 599 else 400
+        self.status_code = status_code
         super().__init__(message)
 
-async def bussiness_excpetion_hadler(request: Request, exc: BusinessException):
-    """自定义业务异常处理器"""
+
+async def business_exception_handler(request: Request, exc: BusinessException) -> JSONResponse:
+    """业务异常处理器：HTTP 状态码与业务码一并透出。"""
     return JSONResponse(
-        status_code=200,
+        status_code=exc.status_code,
         content=Response.error(code=exc.code, message=exc.message).model_dump(),
     )
 
-async def http_excpetion_hadler(request: Request, exc: HTTPException):
-    """Http异常处理器"""
+
+async def http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+    """HTTP 异常处理器：覆盖框架层抛出的 404 / 405，保证信封统一。"""
     return JSONResponse(
         status_code=exc.status_code,
-        content=Response.error(code=exc.status_code, message=exc.detail).model_dump(),
+        content=Response.error(code=exc.status_code, message=str(exc.detail)).model_dump(),
     )
 
-async def validation_excpetion_hadler(request: Request, exc: RequestValidationError):
-    """参数异常处理器"""
+
+async def validation_exception_handler(
+    request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    """参数异常处理器：把出错字段一并返回，便于前端定位。"""
+    errors = [
+        {
+            "field": ".".join(str(part) for part in err.get("loc", ())[1:]),
+            "message": err.get("msg", ""),
+        }
+        for err in exc.errors()
+    ]
     return JSONResponse(
         status_code=422,
-        content=Response.error(code=422, message="请求参数校验错误").model_dump(),
+        content=Response.error(code=422, message="请求参数校验错误", data=errors).model_dump(),
     )
 
-async def global_excpetion_hadler(request: Request, exc: Exception):
-    """全局异常处理器"""
+
+async def global_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    """全局兜底处理器：对外隐藏细节，对内记录完整堆栈。"""
+    logger.exception("未处理异常: %s %s", request.method, request.url.path)
     return JSONResponse(
         status_code=500,
         content=Response.error(code=500, message="服务器内部错误").model_dump(),
