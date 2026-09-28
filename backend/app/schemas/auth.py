@@ -5,9 +5,17 @@ from app.utils.password import MAX_PASSWORD_BYTES
 
 
 class LoginRequest(BaseModel):
-    """登录请求的账号和密码"""
-    username: str
-    password: str
+    """登录请求，account 可以是用户名或邮箱"""
+    account: str = Field(min_length=1, max_length=255, description="用户名或邮箱")
+    password: str = Field(min_length=1, max_length=MAX_PASSWORD_BYTES)
+
+    @field_validator("account", mode="before")
+    @classmethod
+    def _strip_account(cls, value: object) -> object:
+        """去除首尾空白"""
+        if isinstance(value, str):
+            return value.strip()
+        return value
 
 
 class LoginResponse(BaseModel):
@@ -35,7 +43,7 @@ class RegisterRequest(BaseModel):
     name: str | None = Field(
         default=None, max_length=50, description="姓名，不传则默认与账号一致"
     )
-    email: EmailStr | None = None
+    email: EmailStr = Field(description="邮箱，作为登录凭证之一，不可重复")
     phone: str | None = Field(default=None, max_length=50)
 
     @field_validator("username", mode="before")
@@ -57,7 +65,7 @@ class RegisterRequest(BaseModel):
             )
         return value
 
-    @field_validator("name", "email", "phone", mode="before")
+    @field_validator("name", "phone", mode="before")
     @classmethod
     def _empty_to_none(cls, value: object) -> object:
         """未填写的可选字段统一转为 None，避免写入空串。"""

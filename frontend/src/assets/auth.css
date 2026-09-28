@@ -54,3 +54,22 @@
 .auth-link:hover {
   text-decoration: underline;
 }
+
+/* 去除浏览器自动填充带来的淡蓝色背景
+   Chrome 会忽略 background-color，只能靠内阴影覆盖，并延长背景过渡避免闪动 */
+.auth-card input:-webkit-autofill,
+.auth-card input:-webkit-autofill:hover,
+.auth-card input:-webkit-autofill:focus,
+.auth-card input:-webkit-autofill:active {
+  -webkit-box-shadow: 0 0 0 1000px #ffffff inset !important;
+  box-shadow: 0 0 0 1000px #ffffff inset !important;
+  -webkit-text-fill-color: #303133 !important;
+  caret-color: #303133;
+  transition: background-color 5000s ease-in-out 0s;
+}
+
+/* 表单错误提示：字号略小并与输入框左对齐，避免撑高表单引起跳动 */
+.auth-card .el-form-item__error {
+  padding-top: 2px;
+  font-size: 12px;
+}
