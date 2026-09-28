@@ -8,7 +8,7 @@ class UserResponse(BaseModel):
     name: str
     role: str
     phone: str | None = None
-    email: str | None = None
+    email: str
     avatar: str | None = None
     signature: str | None = None
     status: int

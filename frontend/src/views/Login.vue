@@ -5,8 +5,13 @@
       <p class="auth-subtitle">基于Agent智能预约系统</p>
 
       <el-form ref="formRef" :model="form" :rules="rules" size="large" @keyup.enter="handleSubmit">
-        <el-form-item prop="username">
-          <el-input v-model="form.username" placeholder="请输入用户名" :prefix-icon="User" clearable />
+        <el-form-item prop="account">
+          <el-input
+            v-model="form.account"
+            placeholder="请输入用户名或邮箱"
+            :prefix-icon="User"
+            clearable
+          />
         </el-form-item>
         <el-form-item prop="password">
           <el-input
@@ -50,13 +55,14 @@ const formRef = ref<FormInstance>()
 const loading = ref(false)
 
 const form = reactive({
-  username: '',
+  account: '',
   password: '',
 })
 
+// 必填项在提交时统一提示，避免刚聚焦就报红
 const rules: FormRules = {
-  username: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
-  password: [{ required: true, message: '请输入密码', trigger: 'blur' }],
+  account: [{ required: true, message: '请输入用户名或邮箱', trigger: 'submit' }],
+  password: [{ required: true, message: '请输入密码', trigger: 'submit' }],
 }
 
 const handleSubmit = async () => {
@@ -67,7 +73,7 @@ const handleSubmit = async () => {
 
   loading.value = true
   try {
-    await userStore.login({ username: form.username, password: form.password })
+    await userStore.login({ account: form.account, password: form.password })
     ElMessage.success('登录成功')
     // 优先回跳被拦截的页面
     const redirect = route.query.redirect

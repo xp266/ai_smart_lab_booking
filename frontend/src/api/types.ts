@@ -20,7 +20,7 @@ export interface UserInfo {
   name: string
   role: string
   phone: string | null
-  email: string | null
+  email: string
   avatar: string | null
   signature: string | null
   status: number
@@ -32,17 +32,17 @@ export interface AuthResult {
   user: UserInfo
 }
 
-/** 对应后端 LoginRequest */
+/** 对应后端 LoginRequest，account 为用户名或邮箱 */
 export interface LoginPayload {
-  username: string
+  account: string
   password: string
 }
 
-/** 对应后端 RegisterRequest */
+/** 对应后端 RegisterRequest，email 为必填 */
 export interface RegisterPayload {
   username: string
   password: string
+  email: string
   name?: string
-  email?: string
   phone?: string
 }

@@ -13,7 +13,9 @@ class User(Base):
     role: Mapped[str] = mapped_column(
         String(50), comment="角色：student-学生，admin-管理员", nullable=False
     )
-    email: Mapped[str | None] = mapped_column(String(50), comment="邮箱")
+    email: Mapped[str] = mapped_column(
+        String(255), comment="邮箱", nullable=False, unique=True, index=True
+    )
     phone: Mapped[str | None] = mapped_column(String(50), comment="手机号")
     avatar: Mapped[str | None] = mapped_column(String(255), comment="头像")
     signature: Mapped[str | None] = mapped_column(String(255), comment="个性签名")

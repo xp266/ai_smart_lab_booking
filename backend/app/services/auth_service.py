@@ -1,6 +1,6 @@
 """认证相关的业务逻辑。"""
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,12 +13,15 @@ from app.utils.password import hash_password, verify_password
 DEFAULT_ROLE = "student"
 
 
-async def authenticate(db: AsyncSession, username: str, password: str) -> User:
+async def authenticate(db: AsyncSession, account: str, password: str) -> User:
     """校验账号密码，返回通过校验的用户。
 
-    失败时统一抛出同一个错误文案，避免暴露账号是否存在。
+    account 可以是用户名或邮箱。失败时统一抛出同一个错误文案，
+    避免暴露账号是否存在。
     """
-    result = await db.execute(select(User).where(User.username == username))
+    result = await db.execute(
+        select(User).where(or_(User.username == account, User.email == account))
+    )
     user = result.scalar_one_or_none()
 
     # 账号不存在与密码错误使用同一提示，防止用户名枚举
@@ -31,14 +34,30 @@ async def authenticate(db: AsyncSession, username: str, password: str) -> User:
     return user
 
 
-async def _is_username_taken(db: AsyncSession, username: str) -> bool:
-    """账号是否已存在。
+async def _is_taken(db: AsyncSession, username: str, email: str) -> tuple[bool, bool]:
+    """返回 (用户名是否已占用, 邮箱是否已占用)。"""
+    result = await db.execute(
+        select(User.username, User.email).where(
+            or_(User.username == username, User.email == email)
+        )
+    )
+    username_taken = email_taken = False
+    for existing_username, existing_email in result.all():
+        if existing_username == username:
+            username_taken = True
+        if existing_email == email:
+            email_taken = True
+    return username_taken, email_taken
 
-    依赖数据库排序规则（utf8mb4_0900_ai_ci，大小写不敏感），
-    因此 Admin 与 admin 会被判为同一个账号。
-    """
-    result = await db.execute(select(User.id).where(User.username == username).limit(1))
-    return result.scalar_one_or_none() is not None
+
+def _raise_conflict(username_taken: bool, email_taken: bool) -> None:
+    """根据占用情况抛出对应的业务异常。"""
+    if username_taken and email_taken:
+        raise BusinessException("该账号和邮箱均已被注册", code=409)
+    if username_taken:
+        raise BusinessException("该账号已被注册", code=409)
+    if email_taken:
+        raise BusinessException("该邮箱已被注册", code=409)
 
 
 async def register(db: AsyncSession, data: RegisterRequest) -> User:
@@ -46,8 +65,9 @@ async def register(db: AsyncSession, data: RegisterRequest) -> User:
 
     角色固定为学生，状态默认正常。
     """
-    if await _is_username_taken(db, data.username):
-        raise BusinessException("该账号已被注册", code=409)
+    username_taken, email_taken = await _is_taken(db, data.username, data.email)
+    if username_taken or email_taken:
+        _raise_conflict(username_taken, email_taken)
 
     user = User(
         username=data.username,
@@ -63,9 +83,12 @@ async def register(db: AsyncSession, data: RegisterRequest) -> User:
     try:
         await db.commit()
     except IntegrityError:
-        # 并发注册同名账号时唯一索引兜底：查重与写入之间存在竞态窗口
+        # 唯一索引兜底：查重与写入之间存在竞态窗口，且无法提前确定是哪个字段冲突
         await db.rollback()
-        raise BusinessException("该账号已被注册", code=409) from None
+        username_taken, email_taken = await _is_taken(db, data.username, data.email)
+        _raise_conflict(username_taken, email_taken)
+        # 兜底：冲突字段无法识别时给出通用提示
+        raise BusinessException("该账号或邮箱已被注册", code=409) from None
 
     await db.refresh(user)
     return user

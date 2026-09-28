@@ -40,8 +40,7 @@ export const useUserStore = defineStore('user', () => {
   }
 
   /** 登录成功后保存凭证 */
-  const login = async (payload: LoginPayload): Promise<void> => {
-    const result = await loginApi(payload)
+  const login = async (payload: LoginPayload): Promise<void> => {    const result = await loginApi(payload)
     token.value = result.token
     setToken(result.token)
     persistUser(result.user)
