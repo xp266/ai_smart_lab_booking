@@ -24,10 +24,7 @@ class LoginResponse(BaseModel):
 
 
 class RegisterRequest(BaseModel):
-    """注册请求。
-
-    role 与 status 一律由服务端决定，此处不接收，避免前端自封管理员。
-    """
+    """注册请求。"""
 
     username: str = Field(
         min_length=3,

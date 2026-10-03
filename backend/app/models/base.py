@@ -5,10 +5,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
 def utc_now() -> datetime:
-    """当前 UTC 时间。
-    数据库列为 naive DateTime，统一存 UTC，避免服务器时区变更导致
-    时间数据错乱（与 JWT 的 exp 语义保持一致）。
-    """
+    """当前 UTC 时间。"""
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 

@@ -21,7 +21,7 @@ app = FastAPI(
     debug=settings.DEBUG,
 )
 
-# 跨域：开发期允许前端 Vite 调试服务器访问
+# 跨域中间件
 if settings.CORS_ORIGINS:
     app.add_middleware(
         CORSMiddleware,
@@ -36,6 +36,7 @@ app.include_router(auth_router)
 
 # 用户信息路由
 app.include_router(user_router)
+
 
 # 注册异常处理器
 app.add_exception_handler(BusinessException, business_exception_handler)
