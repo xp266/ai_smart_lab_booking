@@ -16,15 +16,14 @@ DEFAULT_ROLE = "student"
 async def authenticate(db: AsyncSession, account: str, password: str) -> User:
     """校验账号密码，返回通过校验的用户。
 
-    account 可以是用户名或邮箱。失败时统一抛出同一个错误文案，
-    避免暴露账号是否存在。
+    account 可以是用户名或邮箱。
     """
     result = await db.execute(
         select(User).where(or_(User.username == account, User.email == account))
     )
     user = result.scalar_one_or_none()
 
-    # 账号不存在与密码错误使用同一提示，防止用户名枚举
+    # 账号不存在与密码错误使用同一提示
     if user is None or not verify_password(password, user.password):
         raise BusinessException("账号或密码错误", code=400)
 
@@ -35,7 +34,7 @@ async def authenticate(db: AsyncSession, account: str, password: str) -> User:
 
 
 async def _is_taken(db: AsyncSession, username: str, email: str) -> tuple[bool, bool]:
-    """返回 (用户名是否已占用, 邮箱是否已占用)。"""
+    """返回用户名和邮箱是否已占用。"""
     result = await db.execute(
         select(User.username, User.email).where(
             or_(User.username == username, User.email == email)
