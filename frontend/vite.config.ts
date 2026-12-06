@@ -16,9 +16,13 @@ export default defineConfig({
     },
   },
   server: {
-    // 开发期把 /api 转发到后端，前端因此无需处理跨域
+    // 开发期把接口和上传文件都转发到后端，前端因此无需处理跨域
     proxy: {
       '/api': {
+        target: 'http://127.0.0.1:8000',
+        changeOrigin: true,
+      },
+      '/uploads': {
         target: 'http://127.0.0.1:8000',
         changeOrigin: true,
       },
