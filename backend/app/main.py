@@ -1,9 +1,13 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 
 from app.api.auth import router as auth_router
+from app.api.files import router as files_router
 from app.api.user import router as user_router
 from app.common.exceptions import (
     BusinessException,
@@ -14,11 +18,20 @@ from app.common.exceptions import (
 )
 from app.config import settings
 
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """应用启动时确保上传目录存在。"""
+    settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    yield
+
+
 app = FastAPI(
     title=settings.APP_NAME,
     description="实验室智能预约系统后端接口",
     version="0.0.1",
     debug=settings.DEBUG,
+    lifespan=lifespan,
 )
 
 # 跨域中间件
@@ -37,6 +50,15 @@ app.include_router(auth_router)
 # 用户信息路由
 app.include_router(user_router)
 
+# 文件上传路由
+app.include_router(files_router)
+
+# 上传文件静态访问；目录在 lifespan 中创建，因此关闭导入时的目录检查
+app.mount(
+    "/uploads",
+    StaticFiles(directory=settings.UPLOAD_DIR, check_dir=False),
+    name="uploads",
+)
 
 # 注册异常处理器
 app.add_exception_handler(BusinessException, business_exception_handler)
