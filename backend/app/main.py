@@ -34,6 +34,13 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+
+@app.get("/health", tags=["健康检查"])
+async def health():
+    """轻量存活检查，供部署平台或本地探针使用。"""
+    return {"status": "ok"}
+
+
 # 跨域中间件
 if settings.CORS_ORIGINS:
     app.add_middleware(
