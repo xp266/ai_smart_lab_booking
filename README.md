@@ -122,7 +122,7 @@ copy .env.example .env          # Windows
 alembic upgrade head
 
 # 启动开发服务器（热重载）
-uvicorn app.main:app --reload
+uvicorn app.main:app --reload --port 7999
 ```
 
 ### 2. 前端
@@ -141,14 +141,14 @@ npm run dev
 | 服务 | 地址 |
 | --- | --- |
 | 前端页面 | http://localhost:5173 |
-| 后端服务 | http://127.0.0.1:8000 |
+| 后端服务 | http://127.0.0.1:7999 |
 
 ## 常用命令
 
 **后端**
 
 ```bash
-uvicorn app.main:app --reload              # 启动开发服务器
+uvicorn app.main:app --reload --port 7999  # 启动开发服务器
 alembic revision --autogenerate -m "描述"   # 根据模型变更生成迁移
 alembic upgrade head                       # 迁移到最新版本
 alembic downgrade -1                       # 回退一个版本
