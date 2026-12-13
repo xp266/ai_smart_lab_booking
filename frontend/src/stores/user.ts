@@ -1,8 +1,9 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 
-import { getUserInfoApi, loginApi, registerApi } from '@/api/auth'
+import { loginApi, registerApi } from '@/api/auth'
 import { clearToken, getToken, setToken } from '@/api/request'
+import { getUserInfoApi } from '@/api/user'
 import type { LoginPayload, RegisterPayload, UserInfo } from '@/api/types'
 
 /** 用户信息在 localStorage 中的键名，用于刷新后恢复登录态 */
@@ -40,7 +41,8 @@ export const useUserStore = defineStore('user', () => {
   }
 
   /** 登录成功后保存凭证 */
-  const login = async (payload: LoginPayload): Promise<void> => {    const result = await loginApi(payload)
+  const login = async (payload: LoginPayload): Promise<void> => {
+    const result = await loginApi(payload)
     token.value = result.token
     setToken(result.token)
     persistUser(result.user)
@@ -61,6 +63,11 @@ export const useUserStore = defineStore('user', () => {
     return info
   }
 
+  /** 用接口返回的最新用户覆盖本地缓存，供个人信息页保存后同步 */
+  const updateUser = (value: UserInfo): void => {
+    persistUser(value)
+  }
+
   /** 退出登录，清空本地状态 */
   const logout = (): void => {
     token.value = null
@@ -76,6 +83,7 @@ export const useUserStore = defineStore('user', () => {
     login,
     register,
     fetchUserInfo,
+    updateUser,
     logout,
   }
 })
