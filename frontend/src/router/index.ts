@@ -18,6 +18,11 @@ const router = createRouter({
         { path: 'lab', name: 'Lab', component: () => import('@/views/Lab.vue') },
         { path: 'device', name: 'Device', component: () => import('@/views/Device.vue') },
         { path: 'user', name: 'User', component: () => import('@/views/User.vue') },
+        {
+          path: 'profile',
+          name: 'Profile',
+          component: () => import('@/views/Profile.vue'),
+        },
       ],
     },
     // 未匹配路由回首页，避免出现空白页

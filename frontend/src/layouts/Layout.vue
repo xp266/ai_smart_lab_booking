@@ -17,6 +17,7 @@
           </span>
           <template #dropdown>
             <el-dropdown-menu>
+              <el-dropdown-item command="profile" :icon="User">个人信息</el-dropdown-item>
               <el-dropdown-item command="logout" :icon="SwitchButton">退出登录</el-dropdown-item>
             </el-dropdown-menu>
           </template>
@@ -51,7 +52,6 @@
   </div>
 </template>
 
-
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -68,6 +68,11 @@ const userStore = useUserStore()
 const avatarText = computed(() => userStore.displayName.slice(0, 1))
 
 const handleCommand = async (command: string) => {
+  if (command === 'profile') {
+    await router.push('/manager/profile')
+    return
+  }
+
   if (command !== 'logout') return
 
   try {

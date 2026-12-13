@@ -46,3 +46,19 @@ export interface RegisterPayload {
   name?: string
   phone?: string
 }
+
+/** 对应后端 UserUpdate，全部可选，未提交的字段保持原值 */
+export interface UpdateUserPayload {
+  name?: string
+  email?: string
+  phone?: string | null
+  avatar?: string | null
+}
+
+/** 对应后端 FileResponse，上传成功后返回可直接访问的相对地址 */
+export interface UploadedFile {
+  original_name: string
+  disk_name: string
+  size: number
+  url: string
+}
