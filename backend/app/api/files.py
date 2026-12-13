@@ -9,6 +9,7 @@ from app.common.response import Response
 from app.config import settings
 from app.dependencies.auth import get_current_user
 from app.models.user import User
+from app.schemas.file import FileResponse
 
 router = APIRouter(prefix="/api/files", tags=["文件管理"])
 
@@ -71,10 +72,10 @@ def upload(
 
     return Response.success(
         message="上传成功",
-        data={
-            "original_name": original_name,
-            "disk_name": disk_name,
-            "size": written,
-            "url": f"/uploads/{disk_name}",
-        },
+        data=FileResponse(
+            original_name=original_name,
+            disk_name=disk_name,
+            size=written,
+            url=f"/uploads/{disk_name}",
+        ),
     )
