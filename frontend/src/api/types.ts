@@ -62,3 +62,9 @@ export interface UploadedFile {
   size: number
   url: string
 }
+
+/** 对应后端 PasswordUpdateRequest */
+export interface UpdatePasswordPayload {
+  old_password: string
+  new_password: string
+}

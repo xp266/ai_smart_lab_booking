@@ -23,6 +23,11 @@ const router = createRouter({
           name: 'Profile',
           component: () => import('@/views/Profile.vue'),
         },
+        {
+          path: 'password',
+          name: 'Password',
+          component: () => import('@/views/Password.vue'),
+        },
       ],
     },
     // 未匹配路由回首页，避免出现空白页
