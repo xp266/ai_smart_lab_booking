@@ -17,7 +17,13 @@ const router = createRouter({
         { path: 'home', name: 'Home', component: () => import('@/views/Home.vue') },
         { path: 'lab', name: 'Lab', component: () => import('@/views/Lab.vue') },
         { path: 'device', name: 'Device', component: () => import('@/views/Device.vue') },
-        { path: 'user', name: 'User', component: () => import('@/views/User.vue') },
+        {
+          path: 'user',
+          name: 'User',
+          component: () => import('@/views/User.vue'),
+          // 仅管理员可访问，学生直接输地址也会被守卫拦下
+          meta: { requiresAdmin: true },
+        },
         {
           path: 'profile',
           name: 'Profile',
@@ -38,7 +44,7 @@ const router = createRouter({
 /** 无需登录即可访问的页面 */
 const PUBLIC_PATHS = ['/login', '/register']
 
-router.beforeEach((to) => {
+router.beforeEach(async (to) => {
   const userStore = useUserStore()
   const isPublic = PUBLIC_PATHS.includes(to.path)
 
@@ -50,6 +56,23 @@ router.beforeEach((to) => {
   // 已登录时不重复进入登录/注册页
   if (userStore.isLoggedIn && isPublic) {
     return { path: '/manager/home' }
+  }
+
+  // 需要管理员权限的页面
+  // 后端接口本身也会校验，这里只是避免渲染出无意义的报错页面
+  if (to.meta.requiresAdmin) {
+    // 本地缓存缺失时先拉一次，避免管理员被误拦
+    if (!userStore.user) {
+      try {
+        await userStore.fetchUserInfo()
+      } catch {
+        // 401 已由响应拦截器统一跳转登录页
+        return false
+      }
+    }
+    if (userStore.user?.role !== 'admin') {
+      return { path: '/manager/home' }
+    }
   }
 
   return true

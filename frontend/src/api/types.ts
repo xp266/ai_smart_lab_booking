@@ -68,3 +68,16 @@ export interface UpdatePasswordPayload {
   old_password: string
   new_password: string
 }
+
+/** 对应后端 PageResponse，list 为当前页数据 */
+export interface PageResult<T> {
+  list: T[]
+  total: number
+}
+
+/** 用户列表查询参数，对应后端 /api/user/list 的 query */
+export interface UserPageQuery {
+  page: number
+  page_size: number
+  key_words?: string
+}

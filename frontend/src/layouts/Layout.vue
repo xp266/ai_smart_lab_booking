@@ -41,7 +41,7 @@
               <el-icon><Setting /></el-icon>
               <span>设备管理</span>
             </el-menu-item>
-            <el-menu-item index="/manager/user">
+            <el-menu-item v-if="isAdmin" index="/manager/user">
               <el-icon><User /></el-icon>
               <span>用户管理</span>
             </el-menu-item>
@@ -69,6 +69,9 @@ const userStore = useUserStore()
 
 /** 头像无图时用姓名首字占位 */
 const avatarText = computed(() => userStore.displayName.slice(0, 1))
+
+/** 仅管理员可见用户管理菜单，非管理员看不到入口 */
+const isAdmin = computed(() => userStore.user?.role === 'admin')
 
 const handleCommand = async (command: string) => {
   if (command === 'profile') {
