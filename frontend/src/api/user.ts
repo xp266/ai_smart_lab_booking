@@ -1,5 +1,7 @@
 import { http } from './request'
 import type {
+  AdminUpdateUserPayload,
+  CreateUserPayload,
   PageResult,
   UpdatePasswordPayload,
   UpdateUserPayload,
@@ -21,3 +23,14 @@ export const updatePasswordApi = (payload: UpdatePasswordPayload): Promise<null>
 /** 分页模糊查询用户列表，仅管理员可调用 */
 export const getUserPageListApi = (query: UserPageQuery): Promise<PageResult<UserInfo>> =>
   http.get<PageResult<UserInfo>>('/user/list', { ...query })
+
+/** 管理员新增用户 */
+export const createUserApi = (payload: CreateUserPayload): Promise<UserInfo> =>
+  http.post<UserInfo>('/user', payload)
+
+/** 管理员修改用户 */
+export const updateUserApi = (userId: number, payload: AdminUpdateUserPayload): Promise<UserInfo> =>
+  http.put<UserInfo>(`/user/${userId}`, payload)
+
+/** 管理员删除用户 */
+export const deleteUserApi = (userId: number): Promise<null> => http.delete<null>(`/user/${userId}`)
