@@ -1,6 +1,6 @@
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class Response(BaseModel):
@@ -22,3 +22,11 @@ class Response(BaseModel):
     @classmethod
     def error(cls, code: int = 500, message: str = "请求失败", data: Any = None) -> "Response":
         return cls(code=code, message=message, data=data)
+
+
+class PageResponse(BaseModel):
+    """分页返回格式。"""
+
+    # 不要用可变对象做默认值，否则所有实例会共享同一个 list
+    list: Any = Field(default_factory=list)
+    total: int = 0
