@@ -55,6 +55,28 @@ export interface UpdateUserPayload {
   avatar?: string | null
 }
 
+/** 对应后端 UserCreateRequest，name 不传时后端会回退为 username */
+export interface CreateUserPayload {
+  username: string
+  password: string
+  name?: string
+  email: string
+  phone?: string | null
+  avatar?: string | null
+  role?: 'student' | 'admin'
+  status?: 0 | 1
+}
+
+/** 管理员更新用户，对应后端 UserUpdateRequest（比个人资料多 role / status） */
+export interface AdminUpdateUserPayload {
+  name?: string
+  email?: string
+  phone?: string | null
+  avatar?: string | null
+  role?: 'student' | 'admin'
+  status?: 0 | 1
+}
+
 /** 对应后端 FileResponse，上传成功后返回可直接访问的相对地址 */
 export interface UploadedFile {
   original_name: string
