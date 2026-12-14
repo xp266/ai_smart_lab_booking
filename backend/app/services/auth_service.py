@@ -14,10 +14,7 @@ DEFAULT_ROLE = "student"
 
 
 async def authenticate(db: AsyncSession, account: str, password: str) -> User:
-    """校验账号密码，返回通过校验的用户。
-
-    account 可以是用户名或邮箱。
-    """
+    """校验账号密码，返回通过校验的用户。"""
     result = await db.execute(
         select(User).where(or_(User.username == account, User.email == account))
     )
@@ -60,10 +57,7 @@ def _raise_conflict(username_taken: bool, email_taken: bool) -> None:
 
 
 async def register(db: AsyncSession, data: RegisterRequest) -> User:
-    """注册新用户。
-
-    角色固定为学生，状态默认正常。
-    """
+    """注册新用户，角色固定为学生，状态默认正常。"""
     username_taken, email_taken = await _is_taken(db, data.username, data.email)
     if username_taken or email_taken:
         _raise_conflict(username_taken, email_taken)
