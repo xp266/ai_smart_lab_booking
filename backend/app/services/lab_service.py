@@ -1,0 +1,98 @@
+from sqlalchemy import func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.common.exceptions import BusinessException
+from app.common.response import PageResponse
+from app.models.lab import Lab
+from app.schemas.lab import LabCreateRequest, LabResponse, LabUpdateRequest
+
+# 允许通过更新接口显式清空（置为 NULL）的可选字段
+NULLABLE_FIELDS = {"location", "open_time", "close_time", "description", "img"}
+
+
+async def get_lab_page_list(
+    db: AsyncSession,
+    page: int = 1,
+    page_size: int = 10,
+    key_words: str | None = None,
+) -> PageResponse:
+    """获取实验室分页列表。"""
+    conditions = []
+    if key_words:
+        # 名称或位置任意一个包含关键词即可命中，必须用 or_ 组合成一个条件
+        keyword = f"%{key_words}%"
+        conditions.append(
+            or_(Lab.name.like(keyword), Lab.location.like(keyword))
+        )
+
+    count_stmt = select(func.count()).select_from(Lab)
+    if conditions:
+        count_stmt = count_stmt.where(*conditions)
+    total = (await db.execute(count_stmt)).scalar_one()
+
+    list_stmt = (
+        select(Lab)
+        .where(*conditions)
+        .order_by(Lab.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    )
+    items = (await db.execute(list_stmt)).scalars().all()
+
+    return PageResponse(
+        list=[LabResponse.model_validate(item) for item in items],
+        total=total,
+    )
+
+
+async def create_lab(data: LabCreateRequest, db: AsyncSession) -> LabResponse:
+    """新增实验室。"""
+    existing = await db.execute(select(Lab.id).where(Lab.name == data.name))
+    if existing.first() is not None:
+        raise BusinessException(message="实验室名称已存在", code=409)
+
+    lab = Lab(**data.model_dump())
+    db.add(lab)
+    await db.commit()
+    await db.refresh(lab)
+    return LabResponse.model_validate(lab)
+
+
+async def update_lab(
+    data: LabUpdateRequest, lab_id: int, db: AsyncSession
+) -> LabResponse:
+    """更新实验室信息。"""
+    lab = (await db.execute(select(Lab).where(Lab.id == lab_id))).scalar_one_or_none()
+    if lab is None:
+        raise BusinessException(message="实验室不存在")
+
+    # exclude_unset：未提交的字段不动；可选字段传 null 表示清空，
+    # 必填字段传 null 视为未提交，避免写入数据库 NOT NULL 列
+    payload = data.model_dump(exclude_unset=True)
+    payload = {
+        field: value
+        for field, value in payload.items()
+        if value is not None or field in NULLABLE_FIELDS
+    }
+
+    if "name" in payload:
+        existing = await db.execute(
+            select(Lab.id).where(Lab.name == payload["name"], Lab.id != lab_id)
+        )
+        if existing.first() is not None:
+            raise BusinessException(message="实验室名称已存在", code=409)
+
+    for field, value in payload.items():
+        setattr(lab, field, value)
+    await db.commit()
+    await db.refresh(lab)
+    return LabResponse.model_validate(lab)
+
+
+async def delete_lab(lab_id: int, db: AsyncSession) -> None:
+    """删除实验室。"""
+    lab = (await db.execute(select(Lab).where(Lab.id == lab_id))).scalar_one_or_none()
+    if lab is None:
+        raise BusinessException(message="实验室不存在")
+    await db.delete(lab)
+    await db.commit()
