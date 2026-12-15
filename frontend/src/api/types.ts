@@ -103,3 +103,47 @@ export interface UserPageQuery {
   page_size: number
   key_words?: string
 }
+
+/** 对应后端 LabResponse */
+export interface LabInfo {
+  id: number
+  name: string
+  location: string | null
+  capacity: number
+  open_time: string | null
+  close_time: string | null
+  description: string | null
+  img: string | null
+  status: number
+}
+
+/** 对应后端 LabCreateRequest */
+export interface CreateLabPayload {
+  name: string
+  location?: string | null
+  capacity?: number
+  open_time?: string | null
+  close_time?: string | null
+  description?: string | null
+  img?: string | null
+  status?: 0 | 1
+}
+
+/** 对应后端 LabUpdateRequest，全部可选，未提交的字段保持原值 */
+export interface UpdateLabPayload {
+  name?: string
+  location?: string | null
+  capacity?: number
+  open_time?: string | null
+  close_time?: string | null
+  description?: string | null
+  img?: string | null
+  status?: 0 | 1
+}
+
+/** 实验室列表查询参数，对应后端 /api/lab/list 的 query */
+export interface LabPageQuery {
+  page: number
+  page_size: number
+  key_words?: string
+}

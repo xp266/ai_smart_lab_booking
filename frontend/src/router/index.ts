@@ -15,7 +15,13 @@ const router = createRouter({
       component: () => import('@/layouts/Layout.vue'),
       children: [
         { path: 'home', name: 'Home', component: () => import('@/views/Home.vue') },
-        { path: 'lab', name: 'Lab', component: () => import('@/views/Lab.vue') },
+        {
+          path: 'lab',
+          name: 'Lab',
+          component: () => import('@/views/Lab.vue'),
+          // 仅管理员可访问，学生直接输地址也会被守卫拦下
+          meta: { requiresAdmin: true },
+        },
         { path: 'device', name: 'Device', component: () => import('@/views/Device.vue') },
         {
           path: 'user',
