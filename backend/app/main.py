@@ -4,9 +4,11 @@ from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+
 from starlette.exceptions import HTTPException
 
 from app.api.auth import router as auth_router
+from app.api.equipment import router as equipment_router
 from app.api.files import router as files_router
 from app.api.lab import router as lab_router
 from app.api.user import router as user_router
@@ -63,6 +65,9 @@ app.include_router(files_router)
 
 # 实验室信息路由
 app.include_router(lab_router)
+
+# 设备信息路由
+app.include_router(equipment_router)
 
 # 上传文件静态访问；目录在 lifespan 中创建，因此关闭导入时的目录检查
 app.mount(

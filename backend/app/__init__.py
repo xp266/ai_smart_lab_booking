@@ -1,3 +1,3 @@
-from .models import Base, User, Lab
+from .models import Base, Equipment, Lab, User
 
-__all__ = ["Base", "User", "Lab"]
+__all__ = ["Base", "Equipment", "Lab", "User"]
