@@ -19,9 +19,9 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    """将 email 调整为必填且唯一。"""
-    # 历史数据可能存在 NULL 或空串，直接加唯一索引会因重复值失败。
-    # 先为这类数据补占位邮箱，用户后续可在个人中心修改。
+    """将 email 调整为必填且唯一"""
+    # 历史数据可能存在 NULL 或空串，直接加唯一索引会因重复值失败
+    # 先为这类数据补占位邮箱，用户后续可在个人中心修改
     op.execute(
         """
         UPDATE users
@@ -39,7 +39,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """还原为可空且非唯一。"""
+    """还原为可空且非唯一"""
     op.drop_index(op.f('ix_users_email'), table_name='users')
     op.alter_column('users', 'email',
                existing_type=sa.String(length=255),

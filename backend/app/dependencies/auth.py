@@ -3,12 +3,13 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.common.exceptions import BusinessException
 from app.database import get_db
 from app.models.user import User
 from app.utils.jwt import decode_access_token
-from app.common.exceptions import BusinessException
 
-# 登录接口是 JSON 接口，不是 OAuth2 表单，使用 Bearer 方案才能在 Swagger 中直接粘贴 token
+# 登录接口是 JSON 接口，不是 OAuth2 表单
+# 使用 Bearer 方案才能在 Swagger 中直接粘贴 token
 bearer_scheme = HTTPBearer(auto_error=False)
 
 
@@ -49,7 +50,7 @@ async def get_current_user(
 
 
 def get_current_admin(current_user: User = Depends(get_current_user)) -> User:
-    """只有管理员才能访问。"""
+    """管理员依赖项"""
     if current_user.role != "admin":
         raise BusinessException(message="你没有访问权限", code=403)
     return current_user

@@ -1,6 +1,6 @@
 import bcrypt
 
-# bcrypt 对输入密码的限制：超过 72 字节会直接抛 ValueError
+# bcrypt 对输入密码的长度超过 72 字节会直接抛 ValueError
 MAX_PASSWORD_BYTES = 72
 
 

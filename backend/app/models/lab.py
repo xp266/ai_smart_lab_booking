@@ -5,16 +5,14 @@ from app.models.base import Base
 
 
 class Lab(Base):
-    """实验室模型。"""
+    """实验室模型"""
 
     __tablename__ = "labs"
     __table_args__ = {"comment": "实验室信息表"}
 
-    name: Mapped[str] = mapped_column(
-        String(50), comment="实验室名称", nullable=False
-    )
+    name: Mapped[str] = mapped_column(String(50), nullable=False, comment="实验室名称")
     location: Mapped[str | None] = mapped_column(String(100), comment="位置")
-    capacity: Mapped[int] = mapped_column(Integer, comment="容纳人数", default=0)
+    capacity: Mapped[int] = mapped_column(Integer, default=0, comment="容纳人数")
     open_time: Mapped[str | None] = mapped_column(String(20), comment="开放开始时间")
     close_time: Mapped[str | None] = mapped_column(String(20), comment="开放结束时间")
     description: Mapped[str | None] = mapped_column(String(500), comment="简介")

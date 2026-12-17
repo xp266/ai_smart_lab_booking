@@ -15,15 +15,15 @@ from app.utils.password import hash_password, verify_password
 
 
 def get_user_info(user: User) -> UserResponse:
-    """获取用户信息。"""
+    """获取用户信息"""
     return UserResponse.model_validate(user)
 
 
 async def update_user_info(
     update_data: UserUpdateRequest, user: User, db: AsyncSession
 ) -> UserResponse:
-    """更新用户信息，返回更新后的用户。"""
-    # 只更新调用方显式提交的字段，未提交的保持原值。
+    """更新用户信息，返回更新后的用户"""
+    # 只更新调用方显式提交的字段，未提交的保持原值
     # role / status 只能由管理员在后台修改，这里必须排除，否则普通用户可以给自己提权
     data = update_data.model_dump(exclude_unset=True, exclude={"role", "status"})
     for key, value in data.items():
@@ -41,7 +41,7 @@ async def update_user_info(
 async def update_password(
     update_data: PasswordUpdateRequest, user: User, db: AsyncSession
 ) -> None:
-    """更新用户密码。"""
+    """更新用户密码"""
     if not verify_password(update_data.old_password, user.password):
         raise BusinessException(message="旧密码错误")
     if update_data.old_password == update_data.new_password:
@@ -56,16 +56,14 @@ async def get_user_page_list(
     page_size: int = 10,
     key_words: str | None = None,
 ) -> PageResponse:
-    """获取用户分页列表。"""
+    """获取用户分页列表"""
     # 异步 Session 没有 query()，统一用 select() + execute()
     conditions = []
     if key_words:
         # name 是姓名，username 是用户名，任意一个包含关键词即可命中，
         # 必须用 or_ 组合成一个条件，直接 append 两个会被 where 用 AND 连接
         keyword = f"%{key_words}%"
-        conditions.append(
-            or_(User.name.like(keyword), User.username.like(keyword))
-        )
+        conditions.append(or_(User.name.like(keyword), User.username.like(keyword)))
 
     # 总数单独查一次，用于前端计算分页
     count_stmt = select(func.count()).select_from(User)
@@ -90,7 +88,7 @@ async def get_user_page_list(
 
 
 async def create_user(data: UserCreateRequest, db: AsyncSession) -> UserResponse:
-    """新增用户。"""
+    """新增用户"""
     # username 和 email 都有唯一索引，先查一次给出友好提示
     existing = await db.execute(
         select(User.id).where(
@@ -125,7 +123,7 @@ async def create_user(data: UserCreateRequest, db: AsyncSession) -> UserResponse
 async def update_user(
     data: UserUpdateRequest, user_id: int, db: AsyncSession
 ) -> UserResponse:
-    """管理员更新用户信息。"""
+    """管理员更新用户信息"""
     # await 只作用于 db.execute()，scalar_one_or_none() 是同步方法，
     # 必须写在括号外面，否则会变成「对协程调用 xxx」而报 AttributeError
     user = (
@@ -138,9 +136,7 @@ async def update_user(
     payload = data.model_dump(exclude_none=True)
     if "email" in payload:
         existing = await db.execute(
-            select(User.id).where(
-                User.email == payload["email"], User.id != user_id
-            )
+            select(User.id).where(User.email == payload["email"], User.id != user_id)
         )
         if existing.first() is not None:
             raise BusinessException(message="邮箱已被其他账号使用", code=409)
@@ -157,7 +153,7 @@ async def update_user(
 
 
 async def delete_user(user_id: int, current_user: User, db: AsyncSession) -> None:
-    """删除用户。"""
+    """删除用户"""
     if user_id == current_user.id:
         raise BusinessException(message="不能删除当前登录的账号")
     user = (

@@ -13,7 +13,7 @@ router = APIRouter(prefix="/api/auth", tags=["权限验证"])
 
 @router.post("/login", response_model=Response)
 async def login(data: LoginRequest, db: AsyncSession = Depends(get_db)):
-    """账号密码登录，account 支持用户名或邮箱，成功后返回 token 与用户信息。"""
+    """账号密码登录，account 支持用户名或邮箱，成功后返回 token 与用户信息"""
     user = await auth_service.authenticate(db, data.account, data.password)
 
     token = create_access_token(user.id)
@@ -26,7 +26,7 @@ async def login(data: LoginRequest, db: AsyncSession = Depends(get_db)):
 
 @router.post("/register", response_model=Response)
 async def register(data: RegisterRequest, db: AsyncSession = Depends(get_db)):
-    """注册新账号，成功后直接签发 token，前端无需再调登录接口。"""
+    """注册新账号，成功后直接签发 token，前端无需再调登录接口"""
     user = await auth_service.register(db, data)
 
     token = create_access_token(user.id)

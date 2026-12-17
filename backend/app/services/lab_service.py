@@ -16,14 +16,12 @@ async def get_lab_page_list(
     page_size: int = 10,
     key_words: str | None = None,
 ) -> PageResponse:
-    """获取实验室分页列表。"""
+    """获取实验室分页列表"""
     conditions = []
     if key_words:
         # 名称或位置任意一个包含关键词即可命中，必须用 or_ 组合成一个条件
         keyword = f"%{key_words}%"
-        conditions.append(
-            or_(Lab.name.like(keyword), Lab.location.like(keyword))
-        )
+        conditions.append(or_(Lab.name.like(keyword), Lab.location.like(keyword)))
 
     count_stmt = select(func.count()).select_from(Lab)
     if conditions:
@@ -46,7 +44,7 @@ async def get_lab_page_list(
 
 
 async def create_lab(data: LabCreateRequest, db: AsyncSession) -> LabResponse:
-    """新增实验室。"""
+    """新增实验室"""
     existing = await db.execute(select(Lab.id).where(Lab.name == data.name))
     if existing.first() is not None:
         raise BusinessException(message="实验室名称已存在", code=409)
@@ -61,7 +59,7 @@ async def create_lab(data: LabCreateRequest, db: AsyncSession) -> LabResponse:
 async def update_lab(
     data: LabUpdateRequest, lab_id: int, db: AsyncSession
 ) -> LabResponse:
-    """更新实验室信息。"""
+    """更新实验室信息"""
     lab = (await db.execute(select(Lab).where(Lab.id == lab_id))).scalar_one_or_none()
     if lab is None:
         raise BusinessException(message="实验室不存在")
@@ -90,7 +88,7 @@ async def update_lab(
 
 
 async def delete_lab(lab_id: int, db: AsyncSession) -> None:
-    """删除实验室。"""
+    """删除实验室"""
     lab = (await db.execute(select(Lab).where(Lab.id == lab_id))).scalar_one_or_none()
     if lab is None:
         raise BusinessException(message="实验室不存在")
