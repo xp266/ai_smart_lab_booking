@@ -22,7 +22,13 @@ const router = createRouter({
           // 仅管理员可访问，学生直接输地址也会被守卫拦下
           meta: { requiresAdmin: true },
         },
-        { path: 'device', name: 'Device', component: () => import('@/views/Device.vue') },
+        {
+          path: 'device',
+          name: 'Device',
+          component: () => import('@/views/Device.vue'),
+          // 仅管理员可访问，学生直接输地址也会被守卫拦下
+          meta: { requiresAdmin: true },
+        },
         {
           path: 'user',
           name: 'User',
