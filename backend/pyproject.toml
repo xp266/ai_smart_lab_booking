@@ -1,0 +1,16 @@
+[tool.ruff]
+# 行宽上限，与 Black 默认一致
+line-length = 88
+# 只检查 app 目录，alembic 生成物不在范围内
+src = ["app"]
+
+[tool.ruff.lint]
+# E: pycodestyle 代码风格
+# F: pyflakes 未使用变量/导入等
+# I: isort import 排序
+# UP: pyupgrade 使用新语法
+select = ["E", "F", "I", "UP"]
+
+[tool.ruff.lint.isort]
+# app 是本项目第一方包，排在第三方之后
+known-first-party = ["app"]

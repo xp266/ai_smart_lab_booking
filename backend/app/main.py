@@ -4,12 +4,12 @@ from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-
 from starlette.exceptions import HTTPException
 
 from app.api.auth import router as auth_router
 from app.api.equipment import router as equipment_router
 from app.api.files import router as files_router
+from app.api.health import router as health_router
 from app.api.lab import router as lab_router
 from app.api.user import router as user_router
 from app.common.exceptions import (
@@ -24,7 +24,7 @@ from app.config import settings
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """应用启动时确保上传目录存在。"""
+    """应用启动时确保上传目录存在"""
     settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     yield
 
@@ -38,12 +38,6 @@ app = FastAPI(
 )
 
 
-@app.get("/health", tags=["健康检查"])
-async def health():
-    """轻量存活检查，供部署平台或本地探针使用。"""
-    return {"status": "ok"}
-
-
 # 跨域中间件
 if settings.CORS_ORIGINS:
     app.add_middleware(
@@ -53,6 +47,9 @@ if settings.CORS_ORIGINS:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+# 健康检查路由
+app.include_router(health_router)
 
 # 登录权限验证路由
 app.include_router(auth_router)

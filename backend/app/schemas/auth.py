@@ -6,6 +6,7 @@ from app.utils.password import MAX_PASSWORD_BYTES
 
 class LoginRequest(BaseModel):
     """登录请求，account 可以是用户名或邮箱"""
+
     account: str = Field(min_length=1, max_length=255, description="用户名或邮箱")
     password: str = Field(min_length=1, max_length=MAX_PASSWORD_BYTES)
 
@@ -19,12 +20,14 @@ class LoginRequest(BaseModel):
 
 
 class LoginResponse(BaseModel):
+    """登录响应"""
+
     token: str
     user: UserResponse
 
 
 class RegisterRequest(BaseModel):
-    """注册请求。"""
+    """注册请求"""
 
     username: str = Field(
         min_length=3,
@@ -54,18 +57,16 @@ class RegisterRequest(BaseModel):
     @field_validator("password")
     @classmethod
     def _check_password_bytes(cls, value: str) -> str:
-        """bcrypt 按字节截断，中文密码需按 UTF-8 字节数校验。"""
+        """bcrypt 按字节截断，中文密码需按 UTF-8 字节数校验"""
         size = len(value.encode("utf-8"))
         if size > MAX_PASSWORD_BYTES:
-            raise ValueError(
-                f"密码过长，UTF-8 编码后最多 {MAX_PASSWORD_BYTES} 字节"
-            )
+            raise ValueError(f"密码过长，UTF-8 编码后最多 {MAX_PASSWORD_BYTES} 字节")
         return value
 
     @field_validator("name", "phone", mode="before")
     @classmethod
     def _empty_to_none(cls, value: object) -> object:
-        """未填写的可选字段统一转为 None，避免写入空串。"""
+        """未填写的可选字段统一转为 None，避免写入空串"""
         if isinstance(value, str) and not value.strip():
             return None
         return value

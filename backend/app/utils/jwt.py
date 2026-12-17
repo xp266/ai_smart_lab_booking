@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import jwt
 
@@ -7,7 +7,7 @@ from app.config import settings
 
 def create_access_token(user_id: int) -> str:
     """创建JWT token"""
-    expire = datetime.now(timezone.utc) + timedelta(hours=settings.JWT_EXPIRE_HOURS)
+    expire = datetime.now(UTC) + timedelta(hours=settings.JWT_EXPIRE_HOURS)
 
     payload = {"user_id": user_id, "exp": expire}
 

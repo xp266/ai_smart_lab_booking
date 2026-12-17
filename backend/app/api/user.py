@@ -13,7 +13,7 @@ router = APIRouter(prefix="/api/user", tags=["用户信息接口"])
 
 @router.get("/me", response_model=Response)
 async def get_user_info(current_user: User = Depends(get_current_user)):
-    """获取当前登录用户信息。"""
+    """获取当前登录用户信息，用户查看自己的信息"""
     return Response.success(data=user_service.get_user_info(current_user))
 
 
@@ -23,7 +23,7 @@ async def update_user_info(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """更新当前登录用户信息。"""
+    """更新当前登录用户信息，用户更新自己的信息"""
     res = await user_service.update_user_info(update_data, current_user, db)
     return Response.success(message="更新成功", data=res)
 
@@ -34,7 +34,7 @@ async def update_password(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """更新当前登录用户密码。"""
+    """更新当前登录用户密码，用户更新自己的密码"""
     await user_service.update_password(update_data, current_user, db)
     return Response.success(message="密码修改成功")
 
@@ -47,7 +47,7 @@ async def get_user_page(
     key_words: str | None = Query(default=None, description="按姓名或用户名模糊搜索"),
     current_admin: User = Depends(get_current_admin),
 ):
-    """获取用户分页列表，仅管理员可访问。"""
+    """获取用户分页列表，仅管理员可访问"""
     res = await user_service.get_user_page_list(db, page, page_size, key_words)
     return Response.success(data=res)
 
@@ -58,7 +58,7 @@ async def create_user(
     current_admin: User = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """创建用户。"""
+    """创建用户，仅管理员可访问"""
     res = await user_service.create_user(data, db)
     return Response.success(message="创建成功", data=res)
 
@@ -70,7 +70,7 @@ async def update_user(
     current_admin: User = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """更新用户信息。"""
+    """更新用户信息，仅管理员可访问"""
     res = await user_service.update_user(update_data, user_id, db)
     return Response.success(message="更新成功", data=res)
 
@@ -81,7 +81,6 @@ async def delete_user(
     current_admin: User = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """删除用户。"""
-    # get_current_admin 内部已经依赖 get_current_user，拿到的是同一个用户，不用再声明一次
+    """删除用户，仅管理员可访问"""
     await user_service.delete_user(user_id, current_admin, db)
     return Response.success(message="删除成功")

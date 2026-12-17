@@ -1,20 +1,24 @@
-from app.models.base import Base
 from sqlalchemy import String
-from sqlalchemy.orm import mapped_column, Mapped
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.models.base import Base
 
 
 class User(Base):
-    """用户模型，包含账号、密码、名称、角色、邮箱、手机号、头像、状态字段。"""
+    """用户模型"""
+
     __tablename__ = "users"
     __table_args__ = {"comment": "用户信息表"}
-    username: Mapped[str] = mapped_column(String(50), comment="账号", nullable=False,unique=True,index=True)
-    password: Mapped[str] = mapped_column(String(255), comment="密码", nullable=False)
-    name: Mapped[str] = mapped_column(String(50), comment="名称", nullable=False)
+    username: Mapped[str] = mapped_column(
+        String(50), nullable=False, unique=True, index=True, comment="账号"
+    )
+    password: Mapped[str] = mapped_column(String(255), nullable=False, comment="密码")
+    name: Mapped[str] = mapped_column(String(50), nullable=False, comment="名称")
     role: Mapped[str] = mapped_column(
-        String(50), comment="角色：student-学生，admin-管理员", nullable=False
+        String(50), nullable=False, comment="角色：student-学生，admin-管理员"
     )
     email: Mapped[str] = mapped_column(
-        String(255), comment="邮箱", nullable=False, unique=True, index=True
+        String(255), nullable=False, unique=True, index=True, comment="邮箱"
     )
     phone: Mapped[str | None] = mapped_column(String(50), comment="手机号")
     avatar: Mapped[str | None] = mapped_column(String(255), comment="头像")

@@ -1,22 +1,23 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import DateTime
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
 def utc_now() -> datetime:
-    """当前 UTC 时间。"""
-    return datetime.now(timezone.utc).replace(tzinfo=None)
+    """当前 UTC 时间"""
+    return datetime.now(UTC).replace(tzinfo=None)
 
 
 class Base(DeclarativeBase):
-    """基础模型，包含 ID、创建时间、更新时间字段。"""
+    """基础模型"""
+
     id: Mapped[int] = mapped_column(
-        primary_key=True, autoincrement=True, comment="主键ID", sort_order=-1
+        primary_key=True, autoincrement=True, sort_order=-1, comment="主键ID"
     )
     create_time: Mapped[datetime] = mapped_column(
-        DateTime, default=utc_now, comment="创建时间", sort_order=1
+        DateTime, default=utc_now, sort_order=1, comment="创建时间"
     )
     update_time: Mapped[datetime] = mapped_column(
-        DateTime, default=utc_now, onupdate=utc_now, comment="更新时间", sort_order=2
+        DateTime, default=utc_now, onupdate=utc_now, sort_order=2, comment="更新时间"
     )

@@ -1,4 +1,4 @@
-"""认证相关的业务逻辑。"""
+"""认证相关的业务逻辑"""
 
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
@@ -14,7 +14,7 @@ DEFAULT_ROLE = "student"
 
 
 async def authenticate(db: AsyncSession, account: str, password: str) -> User:
-    """校验账号密码，返回通过校验的用户。"""
+    """校验账号密码，返回通过校验的用户"""
     result = await db.execute(
         select(User).where(or_(User.username == account, User.email == account))
     )
@@ -31,7 +31,7 @@ async def authenticate(db: AsyncSession, account: str, password: str) -> User:
 
 
 async def _is_taken(db: AsyncSession, username: str, email: str) -> tuple[bool, bool]:
-    """返回用户名和邮箱是否已占用。"""
+    """返回用户名和邮箱是否已占用"""
     result = await db.execute(
         select(User.username, User.email).where(
             or_(User.username == username, User.email == email)
@@ -47,7 +47,7 @@ async def _is_taken(db: AsyncSession, username: str, email: str) -> tuple[bool, 
 
 
 def _raise_conflict(username_taken: bool, email_taken: bool) -> None:
-    """根据占用情况抛出对应的业务异常。"""
+    """根据占用情况抛出对应的业务异常"""
     if username_taken and email_taken:
         raise BusinessException("该账号和邮箱均已被注册", code=409)
     if username_taken:
@@ -57,7 +57,7 @@ def _raise_conflict(username_taken: bool, email_taken: bool) -> None:
 
 
 async def register(db: AsyncSession, data: RegisterRequest) -> User:
-    """注册新用户，角色固定为学生，状态默认正常。"""
+    """注册新用户，角色固定为学生，状态默认正常"""
     username_taken, email_taken = await _is_taken(db, data.username, data.email)
     if username_taken or email_taken:
         _raise_conflict(username_taken, email_taken)

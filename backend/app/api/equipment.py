@@ -20,7 +20,7 @@ async def get_equipment_list(
     lab_id: int | None = Query(default=None, ge=1, description="按所属实验室筛选"),
     current_admin: User = Depends(get_current_admin),
 ):
-    """获取设备分页列表，仅管理员可访问。"""
+    """获取设备分页列表，仅管理员可访问"""
     res = await equipment_service.get_equipment_page_list(
         db, page, page_size, key_words, lab_id
     )
@@ -33,7 +33,7 @@ async def create_equipment(
     current_admin: User = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """新增设备。"""
+    """新增设备，仅管理员可访问"""
     res = await equipment_service.create_equipment(data, db)
     return Response.success(message="创建成功", data=res)
 
@@ -45,7 +45,7 @@ async def update_equipment(
     current_admin: User = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """更新设备信息。"""
+    """更新设备信息，仅管理员可访问"""
     res = await equipment_service.update_equipment(update_data, equipment_id, db)
     return Response.success(message="更新成功", data=res)
 
@@ -56,6 +56,6 @@ async def delete_equipment(
     current_admin: User = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """删除设备。"""
+    """删除设备，仅管理员可访问"""
     await equipment_service.delete_equipment(equipment_id, db)
     return Response.success(message="删除成功")

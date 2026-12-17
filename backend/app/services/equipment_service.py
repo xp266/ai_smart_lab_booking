@@ -17,7 +17,7 @@ NULLABLE_FIELDS = {"description", "img", "spec"}
 
 
 def _to_response(equipment: Equipment) -> EquipmentResponse:
-    """把 ORM 对象转成响应模型，并带上所属实验室名称。"""
+    """把 ORM 对象转成响应模型，并带上所属实验室名称"""
     res = EquipmentResponse.model_validate(equipment)
     # 这里读取 equipment.lab 依赖调用方提前 selectinload，
     # 异步 Session 不允许在序列化阶段触发懒加载
@@ -26,7 +26,7 @@ def _to_response(equipment: Equipment) -> EquipmentResponse:
 
 
 async def _get_lab(db: AsyncSession, lab_id: int) -> Lab:
-    """查询实验室，不存在时抛出业务异常。"""
+    """查询实验室，不存在时抛出业务异常"""
     lab = (await db.execute(select(Lab).where(Lab.id == lab_id))).scalar_one_or_none()
     if lab is None:
         raise BusinessException(message="实验室不存在")
@@ -40,7 +40,7 @@ async def get_equipment_page_list(
     key_words: str | None = None,
     lab_id: int | None = None,
 ) -> PageResponse:
-    """获取设备分页列表。"""
+    """获取设备分页列表"""
     conditions = []
     if lab_id is not None:
         conditions.append(Equipment.lab_id == lab_id)
@@ -72,7 +72,7 @@ async def get_equipment_page_list(
 async def create_equipment(
     data: EquipmentCreateRequest, db: AsyncSession
 ) -> EquipmentResponse:
-    """新增设备。"""
+    """新增设备"""
     lab = await _get_lab(db, data.lab_id)
 
     # 同一实验室下设备名称不能重复，不同实验室允许同名
@@ -98,7 +98,7 @@ async def create_equipment(
 async def update_equipment(
     data: EquipmentUpdateRequest, equipment_id: int, db: AsyncSession
 ) -> EquipmentResponse:
-    """更新设备信息。"""
+    """更新设备信息"""
     equipment = (
         await db.execute(select(Equipment).where(Equipment.id == equipment_id))
     ).scalar_one_or_none()
@@ -139,7 +139,7 @@ async def update_equipment(
 
 
 async def delete_equipment(equipment_id: int, db: AsyncSession) -> None:
-    """删除设备。"""
+    """删除设备"""
     equipment = (
         await db.execute(select(Equipment).where(Equipment.id == equipment_id))
     ).scalar_one_or_none()

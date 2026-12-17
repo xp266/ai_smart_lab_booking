@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 
 
 class BusinessException(Exception):
-    """业务异常。
+    """业务异常类
 
     - code: 业务码
     - status_code: 响应的 HTTP 状态码
@@ -26,26 +26,32 @@ class BusinessException(Exception):
         super().__init__(message)
 
 
-async def business_exception_handler(request: Request, exc: BusinessException) -> JSONResponse:
-    """业务异常处理器：HTTP 状态码与业务码一并透出。"""
+async def business_exception_handler(
+    request: Request, exc: BusinessException
+) -> JSONResponse:
+    """业务异常处理器：HTTP 状态码与业务码一并透出"""
     return JSONResponse(
         status_code=exc.status_code,
         content=Response.error(code=exc.code, message=exc.message).model_dump(),
     )
 
 
-async def http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
-    """HTTP 异常处理器：覆盖框架层抛出的 404 / 405，保证信封统一。"""
+async def http_exception_handler(
+    request: Request, exc: StarletteHTTPException
+) -> JSONResponse:
+    """HTTP 异常处理器：覆盖框架层抛出的 404 / 405，保证信封统一"""
     return JSONResponse(
         status_code=exc.status_code,
-        content=Response.error(code=exc.status_code, message=str(exc.detail)).model_dump(),
+        content=Response.error(
+            code=exc.status_code, message=str(exc.detail)
+        ).model_dump(),
     )
 
 
 async def validation_exception_handler(
     request: Request, exc: RequestValidationError
 ) -> JSONResponse:
-    """参数异常处理器：把出错字段一并返回，便于前端定位。"""
+    """参数异常处理器：把出错字段一并返回，便于前端定位"""
     errors = [
         {
             "field": ".".join(str(part) for part in err.get("loc", ())[1:]),
@@ -55,12 +61,14 @@ async def validation_exception_handler(
     ]
     return JSONResponse(
         status_code=422,
-        content=Response.error(code=422, message="请求参数校验错误", data=errors).model_dump(),
+        content=Response.error(
+            code=422, message="请求参数校验错误", data=errors
+        ).model_dump(),
     )
 
 
 async def global_exception_handler(request: Request, exc: Exception) -> JSONResponse:
-    """全局兜底处理器：对外隐藏细节，对内记录完整堆栈。"""
+    """全局兜底处理器：对外隐藏细节，对内记录完整堆栈"""
     logger.exception("未处理异常: %s %s", request.method, request.url.path)
     return JSONResponse(
         status_code=500,
