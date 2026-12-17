@@ -37,7 +37,7 @@
               <el-icon><House /></el-icon>
               <span>实验室管理</span>
             </el-menu-item>
-            <el-menu-item index="/manager/device">
+            <el-menu-item v-if="isAdmin" index="/manager/device">
               <el-icon><Setting /></el-icon>
               <span>设备管理</span>
             </el-menu-item>

@@ -147,3 +147,46 @@ export interface LabPageQuery {
   page_size: number
   key_words?: string
 }
+
+/** 对应后端 EquipmentResponse */
+export interface EquipmentInfo {
+  id: number
+  lab_id: number
+  lab_name: string | null
+  name: string
+  description: string | null
+  img: string | null
+  spec: string | null
+  quantity: number
+  status: number
+}
+
+/** 对应后端 EquipmentCreateRequest */
+export interface CreateEquipmentPayload {
+  lab_id: number
+  name: string
+  description?: string | null
+  img?: string | null
+  spec?: string | null
+  quantity?: number
+  status?: 0 | 1
+}
+
+/** 对应后端 EquipmentUpdateRequest，全部可选，未提交的字段保持原值 */
+export interface UpdateEquipmentPayload {
+  lab_id?: number
+  name?: string
+  description?: string | null
+  img?: string | null
+  spec?: string | null
+  quantity?: number
+  status?: 0 | 1
+}
+
+/** 设备列表查询参数，对应后端 /api/equipment/list 的 query */
+export interface EquipmentPageQuery {
+  page: number
+  page_size: number
+  key_words?: string
+  lab_id?: number
+}
