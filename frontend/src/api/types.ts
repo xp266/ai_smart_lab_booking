@@ -146,6 +146,7 @@ export interface LabPageQuery {
   page: number
   page_size: number
   key_words?: string
+  status?: 0 | 1
 }
 
 /** 对应后端 EquipmentResponse */

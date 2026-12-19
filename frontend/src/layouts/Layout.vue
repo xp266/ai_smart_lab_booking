@@ -33,6 +33,10 @@
               <el-icon><Menu /></el-icon>
               <span>系统首页</span>
             </el-menu-item>
+            <el-menu-item v-if="isStudent" index="/manager/lablist">
+              <el-icon><OfficeBuilding /></el-icon>
+              <span>实验室列表</span>
+            </el-menu-item>
             <el-menu-item v-if="isAdmin" index="/manager/lab">
               <el-icon><House /></el-icon>
               <span>实验室管理</span>
@@ -59,7 +63,16 @@
 import { computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowDown, Menu, House, Lock, Setting, SwitchButton, User } from '@element-plus/icons-vue'
+import {
+  ArrowDown,
+  House,
+  Lock,
+  Menu,
+  OfficeBuilding,
+  Setting,
+  SwitchButton,
+  User,
+} from '@element-plus/icons-vue'
 
 import { useUserStore } from '@/stores/user'
 
@@ -70,8 +83,11 @@ const userStore = useUserStore()
 /** 头像无图时用姓名首字占位 */
 const avatarText = computed(() => userStore.displayName.slice(0, 1))
 
-/** 仅管理员可见用户管理菜单，非管理员看不到入口 */
+/** 仅管理员可见管理菜单，非管理员看不到入口 */
 const isAdmin = computed(() => userStore.user?.role === 'admin')
+
+/** 学生可见实验室列表菜单，管理员走实验室管理 */
+const isStudent = computed(() => userStore.user?.role === 'student')
 
 const handleCommand = async (command: string) => {
   if (command === 'profile') {
