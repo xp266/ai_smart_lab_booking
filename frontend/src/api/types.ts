@@ -191,3 +191,13 @@ export interface EquipmentPageQuery {
   key_words?: string
   lab_id?: number
 }
+
+/** 对应后端 ReservationCreateRequest，equipment_id 为空表示只预约实验室 */
+export interface CreateReservationPayload {
+  lab_id: number
+  equipment_id?: number | null
+  date: string
+  start_time: string
+  end_time: string
+  remark?: string | null
+}

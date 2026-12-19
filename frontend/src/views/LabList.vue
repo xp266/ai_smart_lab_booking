@@ -52,15 +52,21 @@
         />
       </div>
     </el-card>
+
+    <reserve-dialog
+      v-model:visible="reserveVisible"
+      :lab-id="currentLab?.id"
+      :lab-name="currentLab?.name"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
 import { Search } from '@element-plus/icons-vue'
 
+import ReserveDialog from '@/components/ReserveDialog.vue'
 import { getLabPageListApi } from '@/api/lab'
 import { showApiError } from '@/api/request'
 import type { LabInfo } from '@/api/types'
@@ -70,6 +76,10 @@ const router = useRouter()
 const loading = ref(false)
 const tableData = ref<LabInfo[]>([])
 const total = ref(0)
+
+/** 预约弹窗状态，currentLab 为空时弹窗不展示实验室信息 */
+const reserveVisible = ref(false)
+const currentLab = ref<LabInfo | null>(null)
 
 /** 查询条件，学生端只看开放中的实验室 */
 const params = reactive({
@@ -113,9 +123,10 @@ const handleViewEquipment = (lab: LabInfo): void => {
   void router.push({ path: '/manager/lab-equipment', query: { lab_id: lab.id } })
 }
 
-/** 预约功能下一节再接接口，这里先占位 */
+/** 打开预约弹窗，只预约实验室，不传设备 */
 const handleReserve = (lab: LabInfo): void => {
-  ElMessage.info(`稍后开发预约实验室 ${lab.name}`)
+  currentLab.value = lab
+  reserveVisible.value = true
 }
 
 onMounted(() => {
