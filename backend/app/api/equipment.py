@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.response import Response
 from app.database import get_db
-from app.dependencies.auth import get_current_admin
+from app.dependencies.auth import get_current_admin, get_current_user
 from app.models.user import User
 from app.schemas.equipment import EquipmentCreateRequest, EquipmentUpdateRequest
 from app.services import equipment_service
@@ -18,9 +18,9 @@ async def get_equipment_list(
     page_size: int = Query(default=10, ge=1, le=100, description="每页条数"),
     key_words: str | None = Query(default=None, description="按设备名称模糊搜索"),
     lab_id: int | None = Query(default=None, ge=1, description="按所属实验室筛选"),
-    current_admin: User = Depends(get_current_admin),
+    current_user: User = Depends(get_current_user),
 ):
-    """获取设备分页列表，仅管理员可访问"""
+    """获取设备分页列表"""
     res = await equipment_service.get_equipment_page_list(
         db, page, page_size, key_words, lab_id
     )
