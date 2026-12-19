@@ -16,6 +16,16 @@ const router = createRouter({
       children: [
         { path: 'home', name: 'Home', component: () => import('@/views/Home.vue') },
         {
+          path: 'lablist',
+          name: 'LabList',
+          component: () => import('@/views/LabList.vue'),
+        },
+        {
+          path: 'lab-equipment',
+          name: 'LabEquipment',
+          component: () => import('@/views/LabEquipment.vue'),
+        },
+        {
           path: 'lab',
           name: 'Lab',
           component: () => import('@/views/Lab.vue'),

@@ -7,7 +7,7 @@ import type {
   UpdateEquipmentPayload,
 } from './types'
 
-/** 分页模糊查询设备，可按实验室筛选，仅管理员可调用 */
+/** 分页模糊查询设备，可按实验室筛选，登录即可调用 */
 export const getEquipmentPageListApi = (
   query: EquipmentPageQuery,
 ): Promise<PageResult<EquipmentInfo>> =>
