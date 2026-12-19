@@ -15,13 +15,15 @@ async def get_lab_page_list(
     page: int = 1,
     page_size: int = 10,
     key_words: str | None = None,
+    status: int | None = None,
 ) -> PageResponse:
     """获取实验室分页列表"""
     conditions = []
     if key_words:
-        # 名称或位置任意一个包含关键词即可命中，必须用 or_ 组合成一个条件
         keyword = f"%{key_words}%"
         conditions.append(or_(Lab.name.like(keyword), Lab.location.like(keyword)))
+    if status is not None:
+        conditions.append(Lab.status == status)
 
     count_stmt = select(func.count()).select_from(Lab)
     if conditions:
@@ -41,6 +43,14 @@ async def get_lab_page_list(
         list=[LabResponse.model_validate(item) for item in items],
         total=total,
     )
+
+
+async def get_lab(db: AsyncSession, lab_id: int) -> LabResponse:
+    """获取实验室详情"""
+    lab = (await db.execute(select(Lab).where(Lab.id == lab_id))).scalar_one_or_none()
+    if lab is None:
+        raise BusinessException(message="实验室不存在")
+    return LabResponse.model_validate(lab)
 
 
 async def create_lab(data: LabCreateRequest, db: AsyncSession) -> LabResponse:

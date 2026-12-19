@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.response import Response
 from app.database import get_db
-from app.dependencies.auth import get_current_admin
+from app.dependencies.auth import get_current_admin, get_current_user
 from app.models.user import User
 from app.schemas.lab import LabCreateRequest, LabUpdateRequest
 from app.services import lab_service
@@ -19,10 +19,24 @@ async def get_lab_page(
     key_words: str | None = Query(
         default=None, description="按实验室名称或位置模糊搜索"
     ),
-    current_admin: User = Depends(get_current_admin),
+    status: int | None = Query(
+        default=None, ge=0, le=1, description="按状态筛选：0-关闭，1-开放"
+    ),
+    current_user: User = Depends(get_current_user),
 ):
-    """获取实验室分页列表，仅管理员可访问"""
-    res = await lab_service.get_lab_page_list(db, page, page_size, key_words)
+    """获取实验室分页列表"""
+    res = await lab_service.get_lab_page_list(db, page, page_size, key_words, status)
+    return Response.success(data=res)
+
+
+@router.get("/{lab_id}", response_model=Response)
+async def get_lab_detail(
+    lab_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """获取实验室详情"""
+    res = await lab_service.get_lab(db, lab_id)
     return Response.success(data=res)
 
 
