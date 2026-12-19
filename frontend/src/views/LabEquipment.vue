@@ -76,6 +76,14 @@
         />
       </div>
     </el-card>
+
+    <reserve-dialog
+      v-model:visible="reserveVisible"
+      :lab-id="lab?.id"
+      :lab-name="lab?.name"
+      :equipment-id="currentEquipment?.id"
+      :equipment-name="currentEquipment?.name"
+    />
   </div>
 </template>
 
@@ -84,6 +92,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 
+import ReserveDialog from '@/components/ReserveDialog.vue'
 import { getEquipmentPageListApi } from '@/api/equipment'
 import { getLabApi } from '@/api/lab'
 import { showApiError } from '@/api/request'
@@ -96,6 +105,10 @@ const lab = ref<LabInfo | null>(null)
 const loading = ref(false)
 const tableData = ref<EquipmentInfo[]>([])
 const total = ref(0)
+
+/** 预约弹窗状态，currentEquipment 为空表示只预约实验室 */
+const reserveVisible = ref(false)
+const currentEquipment = ref<EquipmentInfo | null>(null)
 
 // 路由 query 里都是字符串，转成数字；无效值统一按缺少条件处理
 const rawLabId = Number(route.query.lab_id)
@@ -144,13 +157,16 @@ const loadEquipment = async (): Promise<void> => {
   }
 }
 
-/** 预约功能下一节再接接口，这里先占位 */
+/** 标题栏预约按钮：只预约实验室，清掉之前选中的设备 */
 const handleReserveLab = (): void => {
-  ElMessage.info('预约功能开发中')
+  currentEquipment.value = null
+  reserveVisible.value = true
 }
 
+/** 设备行预约按钮：带上当前设备 */
 const handleReserveEquipment = (row: EquipmentInfo): void => {
-  ElMessage.info(`预约功能开发中：${row.name}`)
+  currentEquipment.value = row
+  reserveVisible.value = true
 }
 
 const goBack = (): void => {
