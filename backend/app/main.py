@@ -1,5 +1,4 @@
 import asyncio
-import logging
 from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
@@ -15,6 +14,7 @@ from app.api.health import router as health_router
 from app.api.lab import router as lab_router
 from app.api.reservation import router as reservation_router
 from app.api.user import router as user_router
+
 from app.common.exceptions import (
     BusinessException,
     business_exception_handler,
@@ -23,35 +23,19 @@ from app.common.exceptions import (
     validation_exception_handler,
 )
 from app.config import settings
-from app.database import AsyncSessionLocal
 from app.services import reservation_service
-
-logger = logging.getLogger(__name__)
-
-# 过期预约自动取消任务的执行间隔，单位秒
-AUTO_CANCEL_INTERVAL = 60
-
-
-async def _auto_cancel_expired_reservations() -> None:
-    """后台任务：定时把结束时间已过的待审核预约置为已取消"""
-    while True:
-        await asyncio.sleep(AUTO_CANCEL_INTERVAL)
-        try:
-            async with AsyncSessionLocal() as db:
-                await reservation_service.cancel_expired_reservations(db)
-        except Exception:
-            # 单次失败不能中断循环，否则之后的过期预约都不会再被处理
-            logger.exception("自动取消过期预约失败")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """应用启动时确保上传目录存在，并启动过期预约自动取消任务"""
     settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-    task = asyncio.create_task(_auto_cancel_expired_reservations())
+    # 启动项目时开启异步的扫描任务
+    task = asyncio.create_task(reservation_service.run_expire_scan())
     try:
         yield
     finally:
+        # 关闭项目时同时取消异步任务
         task.cancel()
         with suppress(asyncio.CancelledError):
             await task
