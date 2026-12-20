@@ -1,3 +1,5 @@
+import asyncio
+import logging
 from datetime import datetime
 
 from sqlalchemy import and_, func, or_, select, update
@@ -6,11 +8,17 @@ from sqlalchemy.orm import selectinload
 
 from app.common.exceptions import BusinessException
 from app.common.response import PageResponse
+from app.database import AsyncSessionLocal
 from app.models.equipment import Equipment
 from app.models.lab import Lab
 from app.models.reservation import Reservation
 from app.models.user import User
 from app.schemas.reservation import ReservationCreateRequest, ReservationResponse
+
+logger = logging.getLogger(__name__)
+
+# 过期预约扫描间隔，单位秒
+EXPIRE_SCAN_INTERVAL = 60
 
 
 def _to_response(reservation: Reservation) -> ReservationResponse:
@@ -190,3 +198,15 @@ async def cancel_expired_reservations(db: AsyncSession) -> int:
     result = await db.execute(stmt)
     await db.commit()
     return result.rowcount or 0
+
+
+async def run_expire_scan() -> None:
+    """后台任务：启动后立即扫描一次，之后每 60 秒把过期的待审核预约置为已取消"""
+    while True:
+        try:
+            async with AsyncSessionLocal() as db:
+                await cancel_expired_reservations(db)
+        except Exception:
+            # 单次失败不能中断循环，否则之后的过期预约都不会再被处理
+            logger.exception("自动取消过期预约失败")
+        await asyncio.sleep(EXPIRE_SCAN_INTERVAL)
