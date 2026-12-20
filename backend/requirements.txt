@@ -22,3 +22,6 @@ pyJWT==2.15.0
 
 # aiomysql 的 MySQL 8 caching_sha2_password 认证需要
 cryptography==50.0.1
+
+# OpenAi
+openai==3.74.1
