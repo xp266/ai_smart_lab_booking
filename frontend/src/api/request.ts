@@ -1,4 +1,9 @@
-import axios, { AxiosError, type AxiosInstance, type AxiosResponse } from 'axios'
+import axios, {
+  AxiosError,
+  type AxiosInstance,
+  type AxiosRequestConfig,
+  type AxiosResponse,
+} from 'axios'
 import { ElMessage } from 'element-plus'
 
 import type { ApiResponse, FieldError } from './types'
@@ -73,18 +78,22 @@ service.interceptors.response.use(
       return Promise.reject(new ApiError(body.message || '请求失败', body.code, fieldErrors))
     }
 
-    const fallback = error.code === 'ECONNABORTED' ? '请求超时，请稍后重试' : '网络异常，请检查服务是否启动'
+    const fallback =
+      error.code === 'ECONNABORTED' ? '请求超时，请稍后重试' : '网络异常，请检查服务是否启动'
     return Promise.reject(new ApiError(fallback, status ?? 0))
   },
 )
 
 /** 类型化请求方法：返回值即信封中的 data */
 export const http = {
-  get: <T>(url: string, params?: Record<string, unknown>) =>
-    service.get(url, { params }) as unknown as Promise<T>,
-  post: <T>(url: string, data?: unknown) => service.post(url, data) as unknown as Promise<T>,
-  put: <T>(url: string, data?: unknown) => service.put(url, data) as unknown as Promise<T>,
-  delete: <T>(url: string) => service.delete(url) as unknown as Promise<T>,
+  get: <T>(url: string, params?: Record<string, unknown>, config?: AxiosRequestConfig) =>
+    service.get(url, { ...config, params }) as unknown as Promise<T>,
+  post: <T>(url: string, data?: unknown, config?: AxiosRequestConfig) =>
+    service.post(url, data, config) as unknown as Promise<T>,
+  put: <T>(url: string, data?: unknown, config?: AxiosRequestConfig) =>
+    service.put(url, data, config) as unknown as Promise<T>,
+  delete: <T>(url: string, config?: AxiosRequestConfig) =>
+    service.delete(url, config) as unknown as Promise<T>,
 }
 
 /** 统一提示错误信息，字段级错误优先展示 */

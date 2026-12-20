@@ -225,3 +225,9 @@ export interface ReservationPageQuery {
   page_size: number
   status?: number
 }
+
+/** 对话消息，role 只允许 user 或 assistant */
+export interface ChatMessage {
+  role: 'user' | 'assistant'
+  content: string
+}

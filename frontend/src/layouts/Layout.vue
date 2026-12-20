@@ -57,6 +57,10 @@
               <el-icon><DocumentChecked /></el-icon>
               <span>预约审核</span>
             </el-menu-item>
+            <el-menu-item index="/manager/ai-chat">
+              <el-icon><ChatDotRound /></el-icon>
+              <span>AI 智能助手</span>
+            </el-menu-item>
           </el-menu>
         </el-aside>
         <el-main>
@@ -73,6 +77,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   ArrowDown,
+  ChatDotRound,
   DocumentChecked,
   House,
   Lock,
