@@ -28,6 +28,11 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     JWT_EXPIRE_HOURS: int = 24
 
+    # LLM 配置
+    LLM_BASE_URL: str
+    LLM_MODEL: str
+    LLM_API_KEY: str
+
     # 文件上传配置
     MAX_FILE_SIZE: int = 100 * 1024 * 1024  # 100MB
     UPLOAD_DIR: Path = BASE_DIR / "uploads"
