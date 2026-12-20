@@ -49,6 +49,14 @@
               <el-icon><User /></el-icon>
               <span>用户管理</span>
             </el-menu-item>
+            <el-menu-item v-if="isStudent" index="/manager/my-reservation">
+              <el-icon><Tickets /></el-icon>
+              <span>我的预约</span>
+            </el-menu-item>
+            <el-menu-item v-if="isAdmin" index="/manager/audit-reservation">
+              <el-icon><DocumentChecked /></el-icon>
+              <span>预约审核</span>
+            </el-menu-item>
           </el-menu>
         </el-aside>
         <el-main>
@@ -65,12 +73,14 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   ArrowDown,
+  DocumentChecked,
   House,
   Lock,
   Menu,
   OfficeBuilding,
   Setting,
   SwitchButton,
+  Tickets,
   User,
 } from '@element-plus/icons-vue'
 

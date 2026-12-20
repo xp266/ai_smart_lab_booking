@@ -201,3 +201,27 @@ export interface CreateReservationPayload {
   end_time: string
   remark?: string | null
 }
+
+/** 对应后端 ReservationResponse，type 由后端按 equipment_id 计算：设备 / 实验室 */
+export interface ReservationInfo {
+  id: number
+  user_id: number
+  user_name: string | null
+  lab_id: number
+  lab_name: string | null
+  equipment_id: number | null
+  equipment_name: string | null
+  type: string | null
+  date: string
+  start_time: string
+  end_time: string
+  remark: string | null
+  status: number
+}
+
+/** 预约列表查询参数，对应后端 /api/reservation/list 的 query */
+export interface ReservationPageQuery {
+  page: number
+  page_size: number
+  status?: number
+}
