@@ -1,4 +1,6 @@
-from contextlib import asynccontextmanager
+import asyncio
+import logging
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
@@ -21,13 +23,38 @@ from app.common.exceptions import (
     validation_exception_handler,
 )
 from app.config import settings
+from app.database import AsyncSessionLocal
+from app.services import reservation_service
+
+logger = logging.getLogger(__name__)
+
+# 过期预约自动取消任务的执行间隔，单位秒
+AUTO_CANCEL_INTERVAL = 60
+
+
+async def _auto_cancel_expired_reservations() -> None:
+    """后台任务：定时把结束时间已过的待审核预约置为已取消"""
+    while True:
+        await asyncio.sleep(AUTO_CANCEL_INTERVAL)
+        try:
+            async with AsyncSessionLocal() as db:
+                await reservation_service.cancel_expired_reservations(db)
+        except Exception:
+            # 单次失败不能中断循环，否则之后的过期预约都不会再被处理
+            logger.exception("自动取消过期预约失败")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """应用启动时确保上传目录存在"""
+    """应用启动时确保上传目录存在，并启动过期预约自动取消任务"""
     settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-    yield
+    task = asyncio.create_task(_auto_cancel_expired_reservations())
+    try:
+        yield
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
 
 
 app = FastAPI(

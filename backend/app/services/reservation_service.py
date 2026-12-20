@@ -1,14 +1,28 @@
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.common.exceptions import BusinessException
+from app.common.response import PageResponse
 from app.models.equipment import Equipment
 from app.models.lab import Lab
 from app.models.reservation import Reservation
 from app.models.user import User
-from app.schemas.reservation import ReservationCreateRequest
+from app.schemas.reservation import ReservationCreateRequest, ReservationResponse
+
+
+def _to_response(reservation: Reservation) -> ReservationResponse:
+    """把 ORM 对象转成响应模型，并带上关联的用户、实验室、设备名称"""
+    res = ReservationResponse.model_validate(reservation)
+    # 这里读取关联对象依赖调用方提前 selectinload，
+    # 异步 Session 不允许在序列化阶段触发懒加载
+    res.user_name = reservation.user.name if reservation.user else None
+    res.lab_name = reservation.lab.name if reservation.lab else None
+    res.equipment_name = reservation.equipment.name if reservation.equipment else None
+    res.type = "设备" if reservation.equipment_id is not None else "实验室"
+    return res
 
 
 async def create_reservation(
@@ -80,3 +94,99 @@ async def create_reservation(
     # add() 是同步方法，不加 await
     db.add(reservation)
     await db.commit()
+
+
+async def get_reservation_page_list(
+    db: AsyncSession,
+    current_user: User,
+    page: int = 1,
+    page_size: int = 10,
+    status: int | None = None,
+) -> PageResponse:
+    """获取预约分页列表，学生只看自己的，管理员看全部"""
+    conditions = []
+    if current_user.role != "admin":
+        conditions.append(Reservation.user_id == current_user.id)
+    if status is not None:
+        conditions.append(Reservation.status == status)
+
+    count_stmt = select(func.count()).select_from(Reservation)
+    if conditions:
+        count_stmt = count_stmt.where(*conditions)
+    total = (await db.execute(count_stmt)).scalar_one()
+
+    # selectinload 预加载关联对象，避免逐个 item.user 触发懒加载报错
+    list_stmt = (
+        select(Reservation)
+        .options(
+            selectinload(Reservation.user),
+            selectinload(Reservation.lab),
+            selectinload(Reservation.equipment),
+        )
+        .where(*conditions)
+        .order_by(Reservation.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    )
+    items = (await db.execute(list_stmt)).scalars().all()
+
+    return PageResponse(
+        list=[_to_response(item) for item in items],
+        total=total,
+    )
+
+
+async def cancel_reservation(
+    db: AsyncSession, current_user: User, reservation_id: int
+) -> None:
+    """取消预约，仅本人待审核的预约可以取消"""
+    item = (
+        await db.execute(select(Reservation).where(Reservation.id == reservation_id))
+    ).scalar_one_or_none()
+    if item is None:
+        raise BusinessException(message="预约记录不存在")
+    if item.user_id != current_user.id:
+        raise BusinessException(message="无权限", code=403)
+    if item.status != 0:
+        raise BusinessException(message="当前状态无法取消")
+    item.status = 3
+    await db.commit()
+
+
+async def audit_reservation(db: AsyncSession, reservation_id: int, status: int) -> None:
+    """管理员审核预约，通过传 1，拒绝传 2"""
+    if status not in (1, 2):
+        raise BusinessException(message="审核状态错误")
+    item = (
+        await db.execute(select(Reservation).where(Reservation.id == reservation_id))
+    ).scalar_one_or_none()
+    if item is None:
+        raise BusinessException(message="预约记录不存在")
+    if item.status != 0:
+        raise BusinessException(message="当前状态不支持审核")
+    item.status = status
+    await db.commit()
+
+
+async def cancel_expired_reservations(db: AsyncSession) -> int:
+    """把结束时间已过的待审核预约自动置为已取消，返回取消条数"""
+    now = datetime.now()
+    current_date = now.strftime("%Y-%m-%d")
+    current_time = now.strftime("%H:%M")
+    stmt = (
+        update(Reservation)
+        .where(
+            Reservation.status == 0,
+            or_(
+                Reservation.date < current_date,
+                and_(
+                    Reservation.date == current_date,
+                    Reservation.end_time <= current_time,
+                ),
+            ),
+        )
+        .values(status=3)
+    )
+    result = await db.execute(stmt)
+    await db.commit()
+    return result.rowcount or 0
