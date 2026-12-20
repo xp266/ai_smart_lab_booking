@@ -26,6 +26,18 @@ const router = createRouter({
           component: () => import('@/views/LabEquipment.vue'),
         },
         {
+          path: 'my-reservation',
+          name: 'MyReservation',
+          component: () => import('@/views/MyReservation.vue'),
+        },
+        {
+          path: 'audit-reservation',
+          name: 'AuditReservation',
+          component: () => import('@/views/AuditReservation.vue'),
+          // 仅管理员可访问，学生直接输地址也会被守卫拦下
+          meta: { requiresAdmin: true },
+        },
+        {
           path: 'lab',
           name: 'Lab',
           component: () => import('@/views/Lab.vue'),
