@@ -12,11 +12,15 @@
           class="message-row"
           :class="item.role === 'user' ? 'message-row-user' : ''"
         >
-          <div
-            class="message-bubble"
-            :class="item.role === 'user' ? 'message-bubble-user' : ''"
-            v-html="parseMarkdown(item.content)"
-          ></div>
+          <div class="message-bubble" :class="item.role === 'user' ? 'message-bubble-user' : ''">
+            <template v-if="item.role === 'assistant'">
+              <div v-if="item.status" class="message-status">{{ item.status }}</div>
+              <div v-if="item.steps && item.steps.length" class="message-steps">
+                <div v-for="(step, i) in item.steps" :key="i">· {{ step }}</div>
+              </div>
+            </template>
+            <div class="message-content" v-html="parseMarkdown(item.content)"></div>
+          </div>
         </div>
       </div>
 
@@ -37,15 +41,21 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, ref } from 'vue'
+import { nextTick, reactive, ref } from 'vue'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
+import { ElMessage } from 'element-plus'
 
-import { chatApi } from '@/api/ai'
-import { showApiError } from '@/api/request'
+import { chatStreamApi } from '@/api/ai'
 import type { ChatMessage } from '@/api/types'
 
-const messages = ref<ChatMessage[]>([
+/** 页面上展示的消息，status/steps 只用于展示过程，不会作为历史发给后端 */
+interface ChatUiMessage extends ChatMessage {
+  status?: string
+  steps?: string[]
+}
+
+const messages = ref<ChatUiMessage[]>([
   {
     role: 'assistant',
     content:
@@ -70,17 +80,60 @@ const handleSend = async (): Promise<void> => {
   messages.value.push({ role: 'user', content: text })
   input.value = ''
   loading.value = true
+
+  // 必须用 reactive：普通对象 push 后再改字段，视图可能不更新
+  const assistant = reactive<ChatUiMessage>({
+    role: 'assistant',
+    content: '',
+    status: '正在思考…',
+    steps: [],
+  })
+  messages.value.push(assistant)
   scrollToBottom()
 
+  // 只传 role/content，去掉刚插入的空助手以及 status、steps 这类界面字段
+  const history = messages.value
+    .slice(0, -1)
+    .filter((item) => item.content.trim() !== '')
+    .map(({ role, content }) => ({ role, content }))
+
   try {
-    // 把完整历史（含刚发出的这条）发给后端，实现多轮对话
-    const reply = await chatApi(messages.value)
-    messages.value.push(reply)
-    scrollToBottom()
+    await chatStreamApi(history, (evt) => {
+      if (evt.type === 'status') {
+        assistant.status = evt.message || '正在思考…'
+      } else if (evt.type === 'tool_start') {
+        const label = evt.label || evt.name || '工具'
+        assistant.status = `正在${label}…`
+        assistant.steps = [...(assistant.steps ?? []), `开始：${label}`]
+      } else if (evt.type === 'tool_end') {
+        const label = evt.label || evt.name || '工具'
+        assistant.status = `${label}完成`
+        assistant.steps = [...(assistant.steps ?? []), `完成：${label}`]
+      } else if (evt.type === 'token') {
+        assistant.content += evt.content || ''
+        assistant.status = ''
+      } else if (evt.type === 'done') {
+        assistant.status = ''
+      } else if (evt.type === 'error') {
+        assistant.status = ''
+        if (!assistant.content) {
+          assistant.content = evt.message || '请求失败'
+        }
+        ElMessage.error(evt.message || '请求失败')
+      }
+      scrollToBottom()
+    })
   } catch (error) {
-    showApiError(error)
+    assistant.status = ''
+    const message = error instanceof Error ? error.message : '网络异常'
+    if (!assistant.content) {
+      assistant.content = message
+    }
+    ElMessage.error(message)
   } finally {
     loading.value = false
+    assistant.status = ''
+    scrollToBottom()
   }
 }
 
@@ -155,6 +208,19 @@ const parseMarkdown = (text: string): string => {
 .message-bubble-user {
   background-color: #409eff;
   color: #ffffff;
+}
+
+.message-status {
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: #909399;
+}
+
+.message-steps {
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: #909399;
+  line-height: 1.5;
 }
 
 /* v-html 内容不走 scoped 选择器，用 :deep 让 markdown 段落间距生效 */

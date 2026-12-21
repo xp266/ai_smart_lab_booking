@@ -23,6 +23,12 @@ export const setUnauthorizedHandler = (handler: UnauthorizedHandler): void => {
   onUnauthorized = handler
 }
 
+/** 手动触发登录失效处理，供不走 axios 的 fetch 请求（如 SSE）使用 */
+export const triggerUnauthorized = (): void => {
+  clearToken()
+  onUnauthorized?.()
+}
+
 const service: AxiosInstance = axios.create({
   // 开发环境由 vite 的 proxy 转发到后端，见 vite.config.ts
   baseURL: '/api',
@@ -68,8 +74,7 @@ service.interceptors.response.use(
 
     // 401 表示登录态失效，清理并跳转登录页
     if (status === 401) {
-      clearToken()
-      onUnauthorized?.()
+      triggerUnauthorized()
       return Promise.reject(new ApiError(body?.message || '登录已失效，请重新登录', 401))
     }
 
