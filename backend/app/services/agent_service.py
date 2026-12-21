@@ -1,6 +1,13 @@
 import logging
+from collections.abc import AsyncIterator
+from typing import Any
 
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain_core.messages import (
+    AIMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+)
 from langchain_openai import ChatOpenAI
 from langgraph.errors import GraphRecursionError
 from langgraph.graph import START, MessagesState, StateGraph
@@ -17,6 +24,14 @@ logger = logging.getLogger(__name__)
 
 # 单次图执行的最大步数，agent 与 tools 每执行一次各算一步，防止无限循环
 RECURSION_LIMIT = 10
+
+# 工具英文名对应给前端展示的中文过程文案
+TOOL_LABELS = {
+    "list_open_labs": "查询开放实验室",
+    "list_lab_equipments": "查询实验室设备",
+    "create_lab_reservation": "提交预约",
+    "get_today": "获取今天日期",
+}
 
 SYSTEM_PROMPT = """你是智能实验室预约系统的 Agent，回答要简洁。
 你可以使用以下工具：
@@ -55,6 +70,8 @@ def build_agent(db: AsyncSession, current_user: User):
         # 单次模型调用超时 55 秒，前端总超时 90 秒
         timeout=55,
         max_retries=0,
+        # 打开流式，astream_events 才能收到逐字 token
+        streaming=True,
     ).bind_tools(tools)
 
     async def agent_node(state: MessagesState):
@@ -76,32 +93,37 @@ def build_agent(db: AsyncSession, current_user: User):
     return graph.compile()
 
 
-def _message_text(message: AIMessage) -> str:
-    """从 AIMessage 中提取纯文本，content 可能是字符串或内容块列表"""
-    content = message.content
+def _chunk_text(chunk: Any) -> str:
+    """从模型流式 chunk 中提取纯文本，content 可能是字符串或内容块列表"""
+    if chunk is None:
+        return ""
+    content = getattr(chunk, "content", None)
     if isinstance(content, str):
-        return content.strip()
+        return content
     if isinstance(content, list):
         parts = []
         for part in content:
             if isinstance(part, dict):
-                text = part.get("text")
-                if text:
-                    parts.append(str(text))
+                parts.append(str(part.get("text") or ""))
             elif isinstance(part, str):
                 parts.append(part)
-        return "".join(parts).strip()
-    return str(content or "").strip()
+        return "".join(parts)
+    return str(content) if content is not None else ""
 
 
-async def run_agent(db: AsyncSession, current_user: User, data: ChatRequest) -> str:
-    """用 LangGraph Agent 处理对话，返回助手最终回复"""
+def _tool_output_preview(output: Any, limit: int = 200) -> str:
+    """把工具结果截成短预览，避免整段 JSON 刷到前端过程区"""
+    if isinstance(output, ToolMessage):
+        output = output.content
+    text = output if isinstance(output, str) else str(output)
+    return text if len(text) <= limit else text[:limit] + "…"
+
+
+def _build_history(data: ChatRequest) -> list[HumanMessage | AIMessage]:
+    """把前端消息转成 LangChain 消息对象，忽略空白内容"""
     if not data.messages:
         raise BusinessException(message="对话内容为空")
-    if not settings.LLM_API_KEY:
-        raise BusinessException(message="未获取到大模型的API Key")
-
-    history = []
+    history: list[HumanMessage | AIMessage] = []
     for message in data.messages:
         content = message.content.strip()
         if not content:
@@ -112,26 +134,70 @@ async def run_agent(db: AsyncSession, current_user: User, data: ChatRequest) -> 
             history.append(AIMessage(content=content))
     if not history:
         raise BusinessException(message="请输入你要对话的内容")
+    return history
 
-    agent = build_agent(db, current_user)
+
+async def stream_agent(
+    db: AsyncSession, current_user: User, data: ChatRequest
+) -> AsyncIterator[dict]:
+    """运行 Agent 并以事件流形式产出结果，供 SSE 推送给前端
+
+    事件类型：status / tool_start / tool_end / token / done / error
+    """
     try:
-        result = await agent.ainvoke(
-            {"messages": [SystemMessage(content=SYSTEM_PROMPT), *history]},
+        if not settings.LLM_API_KEY:
+            raise BusinessException(message="未获取到大模型的API Key")
+        history = _build_history(data)
+        agent = build_agent(db, current_user)
+        inputs = {"messages": [SystemMessage(content=SYSTEM_PROMPT), *history]}
+
+        yield {"type": "status", "message": "正在思考…"}
+        sent_token = False
+
+        async for event in agent.astream_events(
+            inputs,
+            version="v2",
             config={"recursion_limit": RECURSION_LIMIT},
-        )
-    except BusinessException:
-        raise
+        ):
+            kind = event.get("event")
+            if kind == "on_tool_start":
+                name = event.get("name") or ""
+                yield {
+                    "type": "tool_start",
+                    "name": name,
+                    "label": TOOL_LABELS.get(name, name),
+                }
+            elif kind == "on_tool_end":
+                name = event.get("name") or ""
+                yield {
+                    "type": "tool_end",
+                    "name": name,
+                    "label": TOOL_LABELS.get(name, name),
+                    "preview": _tool_output_preview(
+                        (event.get("data") or {}).get("output")
+                    ),
+                }
+            elif kind == "on_chat_model_stream":
+                # 只收 agent 节点吐出的字，其它内部事件忽略
+                meta = event.get("metadata") or {}
+                if meta.get("langgraph_node") not in (None, "agent"):
+                    continue
+                text = _chunk_text((event.get("data") or {}).get("chunk"))
+                if text:
+                    sent_token = True
+                    yield {"type": "token", "content": text}
+
+        if not sent_token:
+            yield {"type": "error", "message": "大模型没有返回内容"}
+            return
+        # 正常结束：done 不再携带全文，前端已经用 token 拼接好了
+        yield {"type": "done"}
+    except BusinessException as exc:
+        # 流已经是 SSE，错误也通过事件返回，不抛成普通 JSON
+        yield {"type": "error", "message": exc.message}
     except GraphRecursionError:
         logger.exception("Agent 工具调用次数超过上限")
-        raise BusinessException(message="工具调用次数过多，请换个问法重试") from None
+        yield {"type": "error", "message": "工具调用次数过多，请换个问法重试"}
     except Exception:
         logger.exception("大模型调用失败")
-        raise BusinessException(message="大模型调用失败，请稍后重试") from None
-
-    messages = result.get("messages") or []
-    for message in reversed(messages):
-        if isinstance(message, AIMessage):
-            content = _message_text(message)
-            if content:
-                return content
-    raise BusinessException(message="大模型没有返回内容")
+        yield {"type": "error", "message": "大模型调用失败，请稍后重试"}
