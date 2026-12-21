@@ -1,0 +1,147 @@
+import asyncio
+import json
+import logging
+from datetime import datetime
+from typing import Annotated
+
+from langchain_core.tools import tool
+from pydantic import Field
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.common.exceptions import BusinessException
+from app.models.user import User
+from app.schemas.reservation import ReservationCreateRequest
+from app.services import equipment_service, lab_service, reservation_service
+
+logger = logging.getLogger(__name__)
+
+# 单个实验室最多返回给模型的设备数，避免上下文过长
+MAX_EQUIPMENT_COUNT = 100
+
+
+def _error(message: str) -> str:
+    """工具出错时返回 JSON，避免异常直接打断整次对话"""
+    return json.dumps({"ok": False, "error": message}, ensure_ascii=False)
+
+
+def build_tools(db: AsyncSession, current_user: User) -> list:
+    """构建本次对话可用的工具，db 与当前用户通过闭包注入"""
+    # LangGraph 可能并行执行同一轮的多个 tool_call，
+    # 同一个 AsyncSession 不允许并发操作，这里用锁把数据库访问串行化
+    db_lock = asyncio.Lock()
+
+    @tool
+    async def list_open_labs(
+        keywords: Annotated[
+            str, Field(description="实验室名称或位置关键字，可为空字符串")
+        ] = "",
+    ) -> str:
+        """查询当前开放中的实验室列表"""
+        try:
+            keyword = keywords.strip() or None
+            async with db_lock:
+                page = await lab_service.get_lab_page_list(
+                    db, page=1, page_size=20, key_words=keyword, status=1
+                )
+            rows = [
+                {
+                    "id": item.id,
+                    "name": item.name,
+                    "location": item.location,
+                    "capacity": item.capacity,
+                    "open_time": item.open_time,
+                    "close_time": item.close_time,
+                }
+                for item in page.list
+            ]
+            return json.dumps({"total": page.total, "labs": rows}, ensure_ascii=False)
+        except Exception:
+            logger.exception("查询开放实验室失败")
+            return _error("查询开放实验室失败")
+
+    @tool
+    async def list_lab_equipments(
+        lab_id: Annotated[
+            int, Field(description="实验室 ID，来自 list_open_labs 的返回")
+        ],
+        keywords: Annotated[
+            str, Field(description="设备名称关键字，可为空字符串")
+        ] = "",
+    ) -> str:
+        """查询某个实验室下的设备列表，返回设备状态（status：0-维修，1-正常）"""
+        try:
+            keyword = keywords.strip() or None
+            async with db_lock:
+                page = await equipment_service.get_equipment_page_list(
+                    db,
+                    page=1,
+                    page_size=MAX_EQUIPMENT_COUNT,
+                    key_words=keyword,
+                    lab_id=int(lab_id),
+                )
+            rows = [
+                {
+                    "id": item.id,
+                    "name": item.name,
+                    "lab_id": item.lab_id,
+                    "lab_name": item.lab_name,
+                    "spec": item.spec,
+                    "quantity": item.quantity,
+                    "status": item.status,
+                }
+                for item in page.list
+            ]
+            return json.dumps(
+                {"total": page.total, "equipments": rows}, ensure_ascii=False
+            )
+        except Exception:
+            logger.exception("查询实验室设备失败")
+            return _error("查询实验室设备失败")
+
+    @tool
+    async def create_lab_reservation(
+        lab_id: Annotated[int, Field(description="实验室 ID")],
+        date: Annotated[str, Field(description="预约日期，格式 YYYY-MM-DD")],
+        start_time: Annotated[str, Field(description="开始时间，格式 HH:MM")],
+        end_time: Annotated[str, Field(description="结束时间，格式 HH:MM")],
+        equipment_id: Annotated[
+            int | None, Field(description="设备 ID；只预约实验室时留空")
+        ] = None,
+        remark: Annotated[str | None, Field(description="备注，可为空")] = None,
+    ) -> str:
+        """创建实验室或设备预约记录，仅在用户明确确认预约信息后才能调用"""
+        try:
+            payload = ReservationCreateRequest(
+                lab_id=int(lab_id),
+                equipment_id=int(equipment_id) if equipment_id is not None else None,
+                date=date.strip(),
+                start_time=start_time.strip(),
+                end_time=end_time.strip(),
+                remark=(remark or "").strip() or None,
+            )
+            async with db_lock:
+                await reservation_service.create_reservation(db, current_user, payload)
+            return json.dumps(
+                {
+                    "ok": True,
+                    "message": "预约已提交，请等待管理员审核",
+                    "lab_id": payload.lab_id,
+                    "equipment_id": payload.equipment_id,
+                    "date": payload.date,
+                    "start_time": payload.start_time,
+                    "end_time": payload.end_time,
+                },
+                ensure_ascii=False,
+            )
+        except BusinessException as exc:
+            return _error(exc.message)
+        except Exception:
+            logger.exception("创建预约失败")
+            return _error("创建预约失败，请稍后重试")
+
+    @tool
+    async def get_today() -> str:
+        """获取服务器当前日期，用于把今天、明天、后天换算成具体日期，返回 YYYY-MM-DD"""
+        return datetime.now().strftime("%Y-%m-%d")
+
+    return [list_open_labs, list_lab_equipments, create_lab_reservation, get_today]
