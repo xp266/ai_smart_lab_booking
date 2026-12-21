@@ -25,3 +25,8 @@ cryptography==50.0.1
 
 # OpenAi
 openai==3.74.1
+
+# LangGraph Agent
+langgraph==1.2.11
+langchain-openai==1.6.2
+langchain-core==1.6.3
