@@ -2,7 +2,7 @@
 
 基于 Agent 的实验室智能预约系统，前后端分离架构。
 
-当前已完成**认证、用户管理与实验室管理**：注册、登录、JWT 鉴权、登录态持久化、个人信息与头像上传、修改密码、用户分页查询与增删改（管理员）、实验室分页查询与增删改（管理员）。
+覆盖完整的实验室预约业务（实验室、设备、预约、审核、取消），并接入基于 LangGraph 的智能预约 Agent：支持工具调用查库、确认后提交预约、SSE 流式输出与过程可见。
 
 ## 技术栈
 
@@ -16,6 +16,9 @@
 | Alembic | 数据库版本迁移 |
 | Pydantic Settings | 配置管理，从 `.env` 读取 |
 | PyJWT / bcrypt | JWT 签发鉴权、密码哈希 |
+| LangGraph | Agent 状态图编排（StateGraph + ToolNode） |
+| LangChain / langchain-openai | 工具定义（@tool）与 ChatOpenAI 异步调用 |
+| OpenAI SDK | 兼容 OpenAI 接口的大模型调用 |
 
 **前端**
 
@@ -27,7 +30,8 @@
 | Pinia | 状态管理 |
 | Vue Router | 路由、登录守卫与管理员守卫 |
 | Element Plus | UI 组件库 |
-| Axios | HTTP 请求，统一拦截器 |
+| Axios | 普通接口请求，统一拦截器 |
+| marked / DOMPurify | AI 回复 markdown 渲染与 XSS 过滤 |
 
 ## 功能进度
 
@@ -39,12 +43,21 @@
 | 修改密码 | ✅ | 校验旧密码，修改后强制重新登录 |
 | 用户管理 | ✅ | 仅管理员，分页、按姓名/用户名搜索、新增、编辑、删除 |
 | 实验室管理 | ✅ | 仅管理员，分页、按名称/位置搜索、新增、编辑、删除、封面上传 |
-| 系统首页 | 🚧 | 占位页面，待开发 |
-| 设备管理 | 🚧 | 占位页面，待开发 |
+| 设备管理 | ✅ | 仅管理员，分页、按实验室筛选、新增、编辑、删除、图片上传 |
+| 学生端实验室列表 | ✅ | 仅展示开放中的实验室，卡片布局、名称搜索 |
+| 学生端设备列表 | ✅ | 按实验室查看设备，维修中设备不可预约 |
+| 提交预约 | ✅ | 可只预约实验室或预约设备，校验开放时间、设备状态与时段冲突 |
+| 我的预约 | ✅ | 分页、按状态筛选、本人待审核预约可取消 |
+| 预约审核 | ✅ | 仅管理员，默认筛选待审核，可通过或拒绝 |
+| 过期待审核自动取消 | ✅ | 后台任务启动时立即扫描，之后每 60 秒扫描一次 |
+| AI 智能助手 | ✅ | LangGraph Agent，工具调用查实验室/设备、确认后提交预约 |
+| 流式输出 | ✅ | SSE 推送状态、工具开始/结束过程与逐字 token |
+| 系统首页 | ✅ | 欢迎区、统计卡片、能力说明、按角色展示快捷入口 |
 
 ## 接口一览
 
-统一响应信封：`{ "code": 200, "message": "...", "data": ... }`，失败时 `code` 与 HTTP 状态码一致。
+普通接口统一响应信封：`{ "code": 200, "message": "...", "data": ... }`，失败时 `code` 与 HTTP 状态码一致。
+AI 流式接口返回 `text/event-stream`，每帧格式为 `data: {json}\n\n`。
 
 **认证**
 
@@ -70,14 +83,39 @@
 | PUT | `/api/user/{user_id}` | 修改用户 |
 | DELETE | `/api/user/{user_id}` | 删除用户（不能删当前登录账号） |
 
-**实验室管理（仅管理员）**
+**实验室**
 
-| 方法 | 路径 | 说明 |
-| --- | --- | --- |
-| GET | `/api/lab/list?page=1&page_size=10&key_words=` | 分页查询，按名称或位置模糊搜索 |
-| POST | `/api/lab` | 新增实验室（名称不可重复） |
-| PUT | `/api/lab/{lab_id}` | 修改实验室 |
-| DELETE | `/api/lab/{lab_id}` | 删除实验室 |
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/lab/list?page=1&page_size=10&key_words=&status=` | 登录 | 分页查询，按名称或位置搜索，可按状态筛选 |
+| GET | `/api/lab/{lab_id}` | 登录 | 查询实验室详情 |
+| POST | `/api/lab` | 管理员 | 新增实验室（名称不可重复） |
+| PUT | `/api/lab/{lab_id}` | 管理员 | 修改实验室 |
+| DELETE | `/api/lab/{lab_id}` | 管理员 | 删除实验室 |
+
+**设备**
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/equipment/list?page=1&page_size=10&key_words=&lab_id=` | 登录 | 分页查询，可按实验室和设备名称筛选 |
+| POST | `/api/equipment` | 管理员 | 新增设备（同一实验室下名称不可重复） |
+| PUT | `/api/equipment/{equipment_id}` | 管理员 | 修改设备 |
+| DELETE | `/api/equipment/{equipment_id}` | 管理员 | 删除设备 |
+
+**预约**
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/api/reservation` | 登录 | 提交预约，`equipment_id` 为空表示只预约实验室 |
+| GET | `/api/reservation/list?page=1&page_size=10&status=` | 登录 | 分页查询，学生只看自己，管理员看全部 |
+| PUT | `/api/reservation/{reservation_id}/cancel` | 登录 | 取消预约，仅本人待审核的预约可取消 |
+| PUT | `/api/reservation/{reservation_id}/audit` | 管理员 | 审核预约，`status` 为 1 通过或 2 拒绝 |
+
+**AI 助手**
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/api/ai/chat/stream` | 登录 | SSE 流式对话，事件类型：`status` / `tool_start` / `tool_end` / `token` / `done` / `error` |
 
 **文件**
 
@@ -102,9 +140,13 @@ ai_smart_lab_booking/
 │   │   └── script.py.mako            # 迁移文件模板
 │   ├── app/
 │   │   ├── api/                      # 路由层：只做参数接收与响应封装
+│   │   │   ├── ai.py                 # AI 流式对话（SSE）
 │   │   │   ├── auth.py               # 登录 / 注册
+│   │   │   ├── equipment.py          # 设备管理
 │   │   │   ├── files.py              # 文件上传
+│   │   │   ├── health.py             # 健康检查
 │   │   │   ├── lab.py                # 实验室管理
+│   │   │   ├── reservation.py        # 预约提交、列表、取消、审核
 │   │   │   └── user.py               # 当前用户、用户管理
 │   │   ├── common/
 │   │   │   ├── exceptions.py         # 业务异常与全局异常处理器
@@ -113,16 +155,26 @@ ai_smart_lab_booking/
 │   │   │   └── auth.py               # JWT 鉴权依赖、管理员校验
 │   │   ├── models/                   # ORM 模型
 │   │   │   ├── base.py               # 基类：id / create_time / update_time
+│   │   │   ├── equipment.py          # 设备表
 │   │   │   ├── lab.py                # 实验室表
+│   │   │   ├── reservation.py        # 预约表
 │   │   │   └── user.py               # 用户表
 │   │   ├── schemas/                  # 请求与响应模型
+│   │   │   ├── ai.py                 # 对话消息与请求
 │   │   │   ├── auth.py               # 登录、注册请求与登录响应
+│   │   │   ├── equipment.py          # 设备请求与响应
 │   │   │   ├── file.py               # 上传文件响应
 │   │   │   ├── lab.py                # 实验室请求与响应
+│   │   │   ├── reservation.py        # 预约请求、响应与审核请求
 │   │   │   └── user.py               # 用户请求与响应
 │   │   ├── services/                 # 业务逻辑层
+│   │   │   ├── agent_service.py      # LangGraph Agent 构建与 SSE 事件流
+│   │   │   ├── agent_tools.py        # Agent 工具（异步，复用业务 service）
 │   │   │   ├── auth_service.py       # 认证与注册的落库逻辑
+│   │   │   ├── equipment_service.py  # 设备业务逻辑
+│   │   │   ├── file_service.py       # 文件保存逻辑
 │   │   │   ├── lab_service.py        # 实验室业务逻辑
+│   │   │   ├── reservation_service.py # 预约业务逻辑与过期扫描任务
 │   │   │   └── user_service.py       # 用户业务逻辑
 │   │   ├── utils/
 │   │   │   ├── jwt.py                # token 签发与解析
@@ -131,6 +183,7 @@ ai_smart_lab_booking/
 │   │   ├── database.py               # 异步引擎、会话工厂、get_db 依赖
 │   │   └── main.py                   # 应用入口，注册路由、CORS、异常处理器
 │   ├── alembic.ini                   # Alembic 主配置
+│   ├── pyproject.toml                # Ruff 格式化与检查配置
 │   ├── requirements.txt              # 后端依赖
 │   ├── .env                          # 本地环境变量（已 gitignore）
 │   └── .env.example                  # 环境变量模板
@@ -139,12 +192,17 @@ ai_smart_lab_booking/
 │   ├── src/
 │   │   ├── api/
 │   │   │   ├── request.ts            # axios 实例、token 注入、响应拆信封
+│   │   │   ├── ai.ts                 # AI 流式对话（fetch + ReadableStream）
 │   │   │   ├── auth.ts               # 登录 / 注册接口
+│   │   │   ├── equipment.ts          # 设备接口
 │   │   │   ├── file.ts               # 文件上传接口
 │   │   │   ├── lab.ts                # 实验室接口
+│   │   │   ├── reservation.ts        # 预约接口
 │   │   │   ├── user.ts               # 用户与个人信息接口
 │   │   │   └── types.ts              # 与后端 schemas 对应的类型定义
 │   │   ├── assets/                   # 全局与登录页样式
+│   │   ├── components/
+│   │   │   └── ReserveDialog.vue     # 预约弹窗（实验室、设备共用）
 │   │   ├── layouts/
 │   │   │   └── Layout.vue            # 顶栏 + 侧边菜单的主布局
 │   │   ├── router/
@@ -156,15 +214,20 @@ ai_smart_lab_booking/
 │   │   │   ├── Register.vue          # 注册页
 │   │   │   ├── Profile.vue           # 个人信息
 │   │   │   ├── Password.vue          # 修改密码
+│   │   │   ├── Home.vue              # 系统首页
 │   │   │   ├── User.vue              # 用户管理（管理员）
 │   │   │   ├── Lab.vue               # 实验室管理（管理员）
-│   │   │   ├── Home.vue              # 系统首页（待开发）
-│   │   │   └── Device.vue            # 设备管理（待开发）
+│   │   │   ├── Device.vue            # 设备管理（管理员）
+│   │   │   ├── LabList.vue           # 实验室列表（学生）
+│   │   │   ├── LabEquipment.vue      # 实验室设备列表（学生）
+│   │   │   ├── MyReservation.vue     # 我的预约
+│   │   │   ├── AuditReservation.vue  # 预约审核（管理员）
+│   │   │   └── AIChat.vue            # AI 智能助手（流式对话）
 │   │   ├── App.vue
 │   │   └── main.ts                   # 应用入口，挂载 Pinia / Router / Element Plus
 │   ├── env.d.ts                      # 环境类型与 RouteMeta 扩展
 │   ├── index.html                    # 页面模板
-│   ├── vite.config.ts                # 别名 @、/api 与 /uploads 反向代理到后端
+│   ├── vite.config.ts                # 别名 @、/api 与 /uploads 反向代理
 │   ├── package.json                  # 前端依赖与脚本
 │   └── tsconfig*.json                # TypeScript 配置
 └── .gitignore
@@ -228,8 +291,12 @@ npm run dev
 | `DEBUG` | ✅ | 是否开启调试，开启后打印 SQL |
 | `DATABASE_URL` | ✅ | `mysql+aiomysql://用户:密码@地址:3306/库名?charset=utf8mb4` |
 | `JWT_SECRET_KEY` | ✅ | 至少 32 位随机字符串，启动时校验 |
+| `LLM_BASE_URL` | ✅ | 大模型接口地址，兼容 OpenAI 格式，如 `https://api.agnes-ai.cn/v1` |
+| `LLM_MODEL` | ✅ | 模型名称，需支持 Tool Calling |
+| `LLM_API_KEY` | ✅ | 大模型 API Key，只放在 `.env`，不要提交到仓库 |
 | `CORS_ORIGINS` | | 允许跨域的前端地址，逗号分隔 |
 | `JWT_EXPIRE_HOURS` | | token 有效期，默认 24 小时 |
+| `JWT_ALGORITHM` | | JWT 加密算法，默认 `HS256` |
 | `MAX_FILE_SIZE` | | 上传文件大小上限（字节），默认 100MB |
 | `UPLOAD_DIR` | | 上传目录，默认 `backend/uploads` |
 | `ALLOWED_EXTENSIONS` | | 允许的后缀，逗号分隔 |
@@ -245,6 +312,8 @@ alembic upgrade head                       # 迁移到最新版本
 alembic downgrade -1                       # 回退一个版本
 alembic current                            # 查看当前数据库版本
 alembic check                              # 检查模型与数据库是否一致
+ruff check app                             # 代码检查
+ruff format app                            # 代码格式化
 ```
 
 **前端**
@@ -257,3 +326,11 @@ npm run preview     # 预览构建产物
 npm run lint        # oxlint + eslint 自动修复
 npm run format      # prettier 格式化 src/
 ```
+
+## AI 助手说明
+
+- 对话走 `POST /api/ai/chat/stream`（SSE），前端使用 `fetch` + `ReadableStream` 读取事件并逐字展示。
+- Agent 基于 LangGraph `StateGraph`：`agent` 节点调用模型，`tools` 节点执行工具，`tools_condition` 决定继续调工具还是结束。
+- 工具在 `agent_tools.py` 中定义，全部复用已有业务 service（异步），包括：查询开放实验室、查询实验室设备、创建预约、获取当前日期。
+- 系统提示词要求模型在提交预约前必须先复述实验室/设备、日期、时段并等待用户确认。
+- 对话记录只保存在页面内存中，刷新页面会清空。

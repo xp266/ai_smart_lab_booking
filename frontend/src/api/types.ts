@@ -231,3 +231,12 @@ export interface ChatMessage {
   role: 'user' | 'assistant'
   content: string
 }
+
+/** AI 流式对话的 SSE 事件 */
+export type ChatStreamEvent =
+  | { type: 'status'; message: string }
+  | { type: 'tool_start'; name: string; label: string }
+  | { type: 'tool_end'; name: string; label: string; preview?: string }
+  | { type: 'token'; content: string }
+  | { type: 'done' }
+  | { type: 'error'; message: string }
