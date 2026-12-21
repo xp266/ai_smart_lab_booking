@@ -1,6 +1,6 @@
 <template>
-  <div>
-    <el-card>
+  <div class="ai-chat-page">
+    <el-card class="ai-chat-card">
       <template #header>
         <span class="page-title">AI 智能助手</span>
       </template>
@@ -49,7 +49,7 @@ const messages = ref<ChatMessage[]>([
   {
     role: 'assistant',
     content:
-      '您好，我是实验室助手。你可以向我提问怎么预约、取消。具体实验室信息请到【实验室列表】页查看。',
+      '你好，我是实验室预约助手。可以问规则和开放实验室，也可以说「帮我预约明天下午的实验室」，确认后我会帮你提交。',
   },
 ])
 const input = ref('')
@@ -99,8 +99,32 @@ const parseMarkdown = (text: string): string => {
   font-weight: bold;
 }
 
+/* 减去布局顶栏 60px 和 el-main 上下各 20px 的内边距，让卡片刚好占满可视区，避免整页滚动 */
+.ai-chat-page {
+  height: calc(100vh - 100px);
+}
+
+.ai-chat-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.ai-chat-card :deep(.el-card__header) {
+  flex-shrink: 0;
+}
+
+.ai-chat-card :deep(.el-card__body) {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .message-list {
-  height: 480px;
+  flex: 1;
+  min-height: 0;
+  box-sizing: border-box;
   overflow-y: auto;
   padding: 8px 4px;
   background-color: #fafafa;
@@ -161,6 +185,7 @@ const parseMarkdown = (text: string): string => {
 }
 
 .input-bar {
+  flex-shrink: 0;
   margin-top: 12px;
   display: flex;
   gap: 8px;
