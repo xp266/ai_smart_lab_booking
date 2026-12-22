@@ -76,7 +76,7 @@ const features = [
   },
   {
     title: '智能助手',
-    desc: '基于 LangGraph 的 Agent，自动调用工具查询开放实验室与设备信息。',
+    desc: '基于 LangGraph 的 Agent，支持检索实验室知识库、查询开放实验室与设备信息。',
   },
   {
     title: '流式对话',
