@@ -33,8 +33,13 @@ class Settings(BaseSettings):
     LLM_MODEL: str
     LLM_API_KEY: str
 
-    # RAG 知识库向量模型：本地模型目录或 HuggingFace 模型名
+    # RAG 知识库向量模型路径
     KB_MODEL_PATH: str = "BAAI/bge-small-zh-v1.5"
+
+    # AI 用量计费单价（元 / 百万 token）
+    LLM_INPUT_PRICE: float = 0
+    LLM_OUTPUT_PRICE: float = 0
+    LLM_CACHED_INPUT_PRICE: float | None = None
 
     # 文件上传配置
     MAX_FILE_SIZE: int = 100 * 1024 * 1024  # 100MB
@@ -94,6 +99,14 @@ class Settings(BaseSettings):
         """上传文件大小上限必须为正数"""
         if value <= 0:
             raise ValueError("MAX_FILE_SIZE 必须大于 0")
+        return value
+
+    @field_validator("LLM_INPUT_PRICE", "LLM_OUTPUT_PRICE", "LLM_CACHED_INPUT_PRICE")
+    @classmethod
+    def _validate_llm_price(cls, value: float | None) -> float | None:
+        """计费单价不能为负数"""
+        if value is not None and value < 0:
+            raise ValueError("LLM 计费单价不能为负数")
         return value
 
     @field_validator("JWT_SECRET_KEY")

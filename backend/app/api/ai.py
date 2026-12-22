@@ -1,13 +1,15 @@
 import json
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.database import AsyncSessionLocal
+from app.common.response import Response
+from app.database import AsyncSessionLocal, get_db
 from app.dependencies.auth import get_current_user
 from app.models.user import User
 from app.schemas.ai import ChatRequest
-from app.services import agent_service
+from app.services import agent_service, ai_chat_service
 
 router = APIRouter(prefix="/api/ai", tags=["AI相关接口"])
 
@@ -48,3 +50,41 @@ async def chat_stream(
             "X-Accel-Buffering": "no",
         },
     )
+
+
+@router.get("/conversations", response_model=Response)
+async def get_conversations(
+    page: int = Query(default=1, ge=1, description="页码，从 1 开始"),
+    page_size: int = Query(default=50, ge=1, le=100, description="每页条数"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """获取当前用户的会话列表"""
+    res = await ai_chat_service.get_conversation_page_list(
+        db, current_user.id, page, page_size
+    )
+    return Response.success(data=res)
+
+
+@router.get("/conversations/{conversation_id}/messages", response_model=Response)
+async def get_conversation_messages(
+    conversation_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """获取某个会话的消息记录，仅本人可访问"""
+    res = await ai_chat_service.get_conversation_messages(
+        db, current_user.id, conversation_id
+    )
+    return Response.success(data=res)
+
+
+@router.delete("/conversations/{conversation_id}", response_model=Response)
+async def delete_conversation(
+    conversation_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """删除会话及其消息，用量流水保留"""
+    await ai_chat_service.delete_conversation(db, current_user.id, conversation_id)
+    return Response.success(message="删除会话成功")

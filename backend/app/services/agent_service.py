@@ -1,5 +1,8 @@
+import asyncio
+import json
 import logging
-from collections.abc import AsyncIterator
+import time
+from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 from langchain_core.messages import (
@@ -16,9 +19,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.exceptions import BusinessException
 from app.config import settings
+from app.database import AsyncSessionLocal
+from app.models.ai import AiConversation, AiMessage
 from app.models.user import User
 from app.schemas.ai import ChatRequest
-from app.services import agent_tools
+from app.services import (
+    agent_tools,
+    ai_chat_service,
+    ai_usage_service,
+    kb_service,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -66,9 +76,13 @@ SYSTEM_PROMPT = """你是智能实验室预约系统的 Agent，回答要简洁�
 """
 
 
-def build_agent(db: AsyncSession, current_user: User):
+def build_agent(
+    db: AsyncSession,
+    current_user: User,
+    kb_observer: Callable[[str, kb_service.SearchResult], None] | None = None,
+):
     """构建 LangGraph Agent，工具按请求注入 db 和当前用户"""
-    tools = agent_tools.build_tools(db, current_user)
+    tools = agent_tools.build_tools(db, current_user, kb_observer=kb_observer)
     llm = ChatOpenAI(
         api_key=settings.LLM_API_KEY,
         base_url=settings.LLM_BASE_URL,
@@ -79,6 +93,8 @@ def build_agent(db: AsyncSession, current_user: User):
         max_retries=0,
         # 打开流式，astream_events 才能收到逐字 token
         streaming=True,
+        # 让流式响应在最后一个 chunk 返回 token 用量
+        stream_usage=True,
     ).bind_tools(tools)
 
     async def agent_node(state: MessagesState):
@@ -126,22 +142,84 @@ def _tool_output_preview(output: Any, limit: int = 200) -> str:
     return text if len(text) <= limit else text[:limit] + "…"
 
 
-def _build_history(data: ChatRequest) -> list[HumanMessage | AIMessage]:
-    """把前端消息转成 LangChain 消息对象，忽略空白内容"""
-    if not data.messages:
-        raise BusinessException(message="对话内容为空")
-    history: list[HumanMessage | AIMessage] = []
-    for message in data.messages:
-        content = message.content.strip()
+def _tool_input_preview(tool_input: Any, limit: int = 200) -> str:
+    """把工具入参整理成短文本，写入用量流水便于排查"""
+    if isinstance(tool_input, str):
+        text = tool_input
+    else:
+        try:
+            text = json.dumps(tool_input, ensure_ascii=False)
+        except (TypeError, ValueError):
+            text = str(tool_input)
+    return text if len(text) <= limit else text[:limit] + "…"
+
+
+def _extract_usage(output: Any) -> tuple[int, int, int, int, int]:
+    """从模型返回消息中提取 token 用量，缺少时按 0 处理"""
+    usage = getattr(output, "usage_metadata", None)
+    if not isinstance(usage, dict):
+        return 0, 0, 0, 0, 0
+    input_tokens = int(usage.get("input_tokens") or 0)
+    output_tokens = int(usage.get("output_tokens") or 0)
+    total_tokens = int(usage.get("total_tokens") or input_tokens + output_tokens)
+    input_details = usage.get("input_token_details") or {}
+    output_details = usage.get("output_token_details") or {}
+    cached_tokens = int(input_details.get("cache_read") or 0)
+    reasoning_tokens = int(output_details.get("reasoning") or 0)
+    return input_tokens, output_tokens, reasoning_tokens, cached_tokens, total_tokens
+
+
+def _history_to_messages(rows: list[AiMessage]) -> list[HumanMessage | AIMessage]:
+    """把数据库中的历史消息转成 LangChain 消息对象"""
+    messages: list[HumanMessage | AIMessage] = []
+    for row in rows:
+        content = (row.content or "").strip()
         if not content:
             continue
-        if message.role == "user":
-            history.append(HumanMessage(content=content))
+        if row.role == "user":
+            messages.append(HumanMessage(content=content))
         else:
-            history.append(AIMessage(content=content))
-    if not history:
-        raise BusinessException(message="请输入你要对话的内容")
-    return history
+            messages.append(AIMessage(content=content))
+    return messages
+
+
+async def _finalize_stream(
+    collector: ai_usage_service.UsageCollector,
+    *,
+    conversation_id: int,
+    assistant_content: str,
+    assistant_status: int,
+    error_message: str | None,
+) -> None:
+    """保存助手消息与用量流水，使用独立会话避免与工具事务互相影响"""
+    async with AsyncSessionLocal() as session:
+        try:
+            await ai_chat_service.save_assistant_message(
+                session,
+                conversation_id,
+                assistant_content,
+                assistant_status,
+                error_message=error_message,
+                tool_calls=collector.tool_calls or None,
+            )
+            await ai_usage_service.save_usage_log(session, collector)
+        except Exception:
+            await session.rollback()
+            logger.exception("保存 AI 对话记录与用量流水失败")
+            # 流水保存失败时至少保留助手消息，避免刷新后对话缺失
+            try:
+                await ai_chat_service.save_assistant_message(
+                    session,
+                    conversation_id,
+                    assistant_content,
+                    assistant_status,
+                    error_message=error_message,
+                    tool_calls=collector.tool_calls or None,
+                )
+                await session.commit()
+            except Exception:
+                await session.rollback()
+                logger.exception("保存 AI 助手消息失败")
 
 
 async def stream_agent(
@@ -149,17 +227,76 @@ async def stream_agent(
 ) -> AsyncIterator[dict]:
     """运行 Agent 并以事件流形式产出结果，供 SSE 推送给前端
 
-    事件类型：status / tool_start / tool_end / token / done / error
+    事件类型：meta / status / tool_start / tool_end / token / done / error
     """
+    if not settings.LLM_API_KEY:
+        yield {"type": "error", "message": "未获取到大模型的API Key"}
+        return
+
+    conversation: AiConversation | None = None
+    collector: ai_usage_service.UsageCollector | None = None
+    answer_parts: list[str] = []
+    persisted = False
+    sent_token = False
+    pending_tools: dict[Any, dict[str, Any]] = {}
+    tool_call_indexes: dict[Any, int] = {}
+    pending_llm: dict[Any, float] = {}
+    # 每次知识库检索一个待匹配槽位，按工具调用结束顺序一一对应
+    kb_pending: list[dict[str, Any]] = []
+
+    async def persist(status: int, error_message: str | None) -> None:
+        """落库助手消息与流水，成功/失败/中断都只执行一次"""
+        nonlocal persisted
+        if persisted or collector is None or conversation is None:
+            return
+        persisted = True
+        collector.answer = "".join(answer_parts)
+        collector.finish(status, error_message)
+        await _finalize_stream(
+            collector,
+            conversation_id=conversation.id,
+            assistant_content="".join(answer_parts),
+            assistant_status=status,
+            error_message=error_message,
+        )
+
+    def on_kb_search(query: str, result: kb_service.SearchResult) -> None:
+        """知识库检索回调，累计检索次数并记录命中的文档名"""
+        if collector is None:
+            return
+        collector.kb_search_count += 1
+        kb_pending.append({"query": query, "sources": list(result.sources)})
+
     try:
-        if not settings.LLM_API_KEY:
-            raise BusinessException(message="未获取到大模型的API Key")
-        history = _build_history(data)
-        agent = build_agent(db, current_user)
+        # 校验会话归属并保存用户消息，先提交再开始调用模型
+        conversation = await ai_chat_service.get_or_create_conversation(
+            db, current_user.id, data
+        )
+        await ai_chat_service.save_user_message(db, conversation, data.content)
+        await db.commit()
+
+        collector = ai_usage_service.UsageCollector(
+            user_id=current_user.id,
+            username=current_user.username,
+            user_name=current_user.name,
+            question=data.content,
+            model=settings.LLM_MODEL,
+            conversation_id=conversation.id,
+            conversation_title=conversation.title,
+        )
+        yield {
+            "type": "meta",
+            "conversation_id": conversation.id,
+            "request_id": collector.request_id,
+            "title": conversation.title,
+        }
+
+        history_rows = await ai_chat_service.get_history_messages(db, conversation.id)
+        history = _history_to_messages(history_rows)
+        agent = build_agent(db, current_user, kb_observer=on_kb_search)
         inputs = {"messages": [SystemMessage(content=SYSTEM_PROMPT), *history]}
 
         yield {"type": "status", "message": "正在思考…"}
-        sent_token = False
 
         async for event in agent.astream_events(
             inputs,
@@ -167,22 +304,75 @@ async def stream_agent(
             config={"recursion_limit": RECURSION_LIMIT},
         ):
             kind = event.get("event")
-            if kind == "on_tool_start":
+            run_id = event.get("run_id")
+            if kind == "on_chat_model_start":
+                pending_llm[run_id] = time.perf_counter()
+            elif kind == "on_chat_model_end":
+                started = pending_llm.pop(run_id, None)
+                latency_ms = (
+                    max(0, int((time.perf_counter() - started) * 1000))
+                    if started is not None
+                    else 0
+                )
+                output = (event.get("data") or {}).get("output")
+                input_tokens, output_tokens, reasoning_tokens, cached_tokens, total = (
+                    _extract_usage(output)
+                )
+                response_meta = getattr(output, "response_metadata", None) or {}
+                collector.llm_calls.append(
+                    ai_usage_service.LlmCallRecord(
+                        step_no=len(collector.llm_calls) + 1,
+                        model=response_meta.get("model_name") or settings.LLM_MODEL,
+                        input_tokens=input_tokens,
+                        output_tokens=output_tokens,
+                        reasoning_tokens=reasoning_tokens,
+                        cached_tokens=cached_tokens,
+                        total_tokens=total,
+                        latency_ms=latency_ms,
+                        finish_reason=response_meta.get("finish_reason"),
+                    )
+                )
+            elif kind == "on_tool_start":
                 name = event.get("name") or ""
-                yield {
-                    "type": "tool_start",
+                label = TOOL_LABELS.get(name, name)
+                tool_input = (event.get("data") or {}).get("input")
+                tool_call = {
                     "name": name,
-                    "label": TOOL_LABELS.get(name, name),
+                    "label": label,
+                    "arguments": _tool_input_preview(tool_input),
+                    "preview": "",
+                    "duration_ms": None,
+                    "sources": [],
                 }
+                collector.tool_calls.append(tool_call)
+                tool_call_indexes[run_id] = len(collector.tool_calls) - 1
+                pending_tools[run_id] = {"started": time.perf_counter(), "name": name}
+                yield {"type": "tool_start", "name": name, "label": label}
             elif kind == "on_tool_end":
                 name = event.get("name") or ""
+                label = TOOL_LABELS.get(name, name)
+                pending = pending_tools.pop(run_id, None)
+                started = pending["started"] if pending else None
+                duration_ms = (
+                    max(0, int((time.perf_counter() - started) * 1000))
+                    if started is not None
+                    else None
+                )
+                preview = _tool_output_preview((event.get("data") or {}).get("output"))
+                index = tool_call_indexes.pop(run_id, None)
+                if index is not None:
+                    tool_call = collector.tool_calls[index]
+                    tool_call["preview"] = preview
+                    tool_call["duration_ms"] = duration_ms
+                    if name == "search_lab_docs" and kb_pending:
+                        # 把本次知识库检索命中的文档名挂到对应工具调用上
+                        item = kb_pending.pop(0)
+                        tool_call["sources"] = item["sources"]
                 yield {
                     "type": "tool_end",
                     "name": name,
-                    "label": TOOL_LABELS.get(name, name),
-                    "preview": _tool_output_preview(
-                        (event.get("data") or {}).get("output")
-                    ),
+                    "label": label,
+                    "preview": preview,
                 }
             elif kind == "on_chat_model_stream":
                 # 只收 agent 节点吐出的字，其它内部事件忽略
@@ -192,19 +382,38 @@ async def stream_agent(
                 text = _chunk_text((event.get("data") or {}).get("chunk"))
                 if text:
                     sent_token = True
+                    collector.mark_first_token()
+                    answer_parts.append(text)
                     yield {"type": "token", "content": text}
 
         if not sent_token:
+            await persist(2, "大模型没有返回内容")
             yield {"type": "error", "message": "大模型没有返回内容"}
             return
-        # 正常结束：done 不再携带全文，前端已经用 token 拼接好了
+        # 正常结束：先把助手消息和用量流水落库，再通知前端完成
+        await persist(1, None)
         yield {"type": "done"}
     except BusinessException as exc:
-        # 流已经是 SSE，错误也通过事件返回，不抛成普通 JSON
+        await persist(2, exc.message)
         yield {"type": "error", "message": exc.message}
     except GraphRecursionError:
         logger.exception("Agent 工具调用次数超过上限")
-        yield {"type": "error", "message": "工具调用次数过多，请换个问法重试"}
+        message = "工具调用次数过多，请换个问法重试"
+        await persist(2, message)
+        yield {"type": "error", "message": message}
     except Exception:
         logger.exception("大模型调用失败")
-        yield {"type": "error", "message": "大模型调用失败，请稍后重试"}
+        message = "大模型调用失败，请稍后重试"
+        await persist(2, message)
+        yield {"type": "error", "message": message}
+    finally:
+        # 客户端断开或任务被取消时不会走到上面的结束分支，这里补存已生成的部分
+        if not persisted and collector is not None and conversation is not None:
+            try:
+                # 任务被取消时 shield 让落库操作继续在后台完成
+                await asyncio.shield(persist(3, "用户中断或连接断开"))
+            except asyncio.CancelledError:
+                # 外层流任务已取消，后台落库任务会继续执行
+                pass
+            except Exception:
+                logger.exception("对话中断后保存记录失败")
