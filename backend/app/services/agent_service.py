@@ -20,15 +20,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.common.exceptions import BusinessException
 from app.config import settings
 from app.database import AsyncSessionLocal
-from app.models.ai import AiConversation, AiMessage
+from app.models.ai import AiConversation, AiMessage, AiReservationForm
 from app.models.user import User
-from app.schemas.ai import ChatRequest
+from app.schemas.ai import ChatRequest, ReservationFormResponse
 from app.services import (
     agent_tools,
     ai_chat_service,
     ai_usage_service,
     kb_service,
 )
+from app.services.ai_chat_service import get_forms_by_message_ids
 
 logger = logging.getLogger(__name__)
 
@@ -40,9 +41,12 @@ TOOL_LABELS = {
     "search_lab_docs": "检索实验室知识库",
     "list_open_labs": "查询开放实验室",
     "list_lab_equipments": "查询实验室设备",
-    "create_lab_reservation": "提交预约",
+    "create_reservation_form": "生成预约确认卡片",
     "get_today": "获取今天日期",
 }
+
+# 预约卡片状态对应的中文说明，用于历史上下文
+FORM_STATUS_LABELS = {0: "待确认", 1: "已提交", 2: "已失效"}
 
 SYSTEM_PROMPT = """你是智能实验室预约系统的 Agent，回答要简洁。
 你可以使用以下工具：
@@ -50,29 +54,30 @@ SYSTEM_PROMPT = """你是智能实验室预约系统的 Agent，回答要简洁�
    安全规范、设备使用、常见问题等说明
 2. list_open_labs：查询当前开放中的实验室，可按名称或位置关键字筛选
 3. list_lab_equipments：查询某个实验室下的设备列表（status：0-维修，1-正常）
-4. create_lab_reservation：创建实验室或设备的预约记录
+4. create_reservation_form：生成预约确认卡片展示给用户确认或编辑，不会直接提交预约
 5. get_today：获取服务器当前日期，用于换算今天、明天、后天等相对日期
 
 ## 必须遵守
-当用户提到今天、明天、后天等相对日期时，
-请先调用 get_today 获取当前日期再推算，不要直接说无法确定日期。
+遇到有关时效性的内容例如今天、明天、后天等，必须调用 get_today 获取当前日期再推算。
 用户询问预约规则、审核与取消、安全规范、设备使用、违规处理、常见问题等说明资料时，
 必须优先调用 search_lab_docs 检索资料，并依据检索到的资料回答，
 不要编造资料里没有的内容；如果资料里没有相关内容，如实告知并建议联系管理员。
 用户询问当前开放中的实验室，或某实验室的位置、容量、实时开放时间时，
 调用 list_open_labs 查询实时数据。
-在提交预约之前，必须向用户复述：
-实验室名称与 ID（预约设备时还要有设备名称与 ID）、预约日期、开始时间、结束时间，
-并等待用户明确回复「确认」「确认预约」「就这样预约」等确定性消息后，
-才能调用 create_lab_reservation。
+用户提出预约需求并给出实验室、日期、时段后，调用 create_reservation_form 生成确认卡片，
+不需要再向用户复述并等待文字确认，卡片上会展示完整信息供用户确认或编辑。
 缺少 lab_id 时先调用 list_open_labs 查询；
 缺少 equipment_id 时先调用 list_lab_equipments 查询；不要编造不存在的 ID。
 维修中的设备（status=0）不能预约；
 用户指定维修中的设备时，直接告知该设备正在维修，不要擅自换成其他设备。
+调用 create_reservation_form 后，只需简短提示用户在卡片上确认或编辑，
+不要声称预约已提交，也不要在回复中重复罗列卡片里的全部信息。
+用户要求修改已有卡片时，根据历史记录中的预约确认卡片或用户给出的新信息，
+重新调用 create_reservation_form 生成新卡片，同样不要直接提交预约。
+用户确认卡片后，系统会直接把预约提交并通知你结果。
 提交预约后状态为待审核，必须管理员审核通过后才能使用。
-时段冲突由后端校验，如果工具返回错误，请如实告知用户原因。
+如果工具返回错误，请如实告知用户原因。
 不要编造数据库里不存在的实验室、设备或预约信息。
-如果用户只是闲聊，不需要调用任何工具。
 """
 
 
@@ -169,11 +174,32 @@ def _extract_usage(output: Any) -> tuple[int, int, int, int, int]:
     return input_tokens, output_tokens, reasoning_tokens, cached_tokens, total_tokens
 
 
-def _history_to_messages(rows: list[AiMessage]) -> list[HumanMessage | AIMessage]:
-    """把数据库中的历史消息转成 LangChain 消息对象"""
+def _history_form_summary(form: AiReservationForm) -> str:
+    """把历史预约卡片整理成文字摘要，让模型在多轮对话中知道旧卡片内容"""
+    target = form.lab_name
+    if form.equipment_name:
+        target += f" · {form.equipment_name}"
+    status = FORM_STATUS_LABELS.get(form.status, str(form.status))
+    return (
+        f"[预约确认卡片：{target}，{form.date} "
+        f"{form.start_time}-{form.end_time}，备注：{form.remark or '无'}，"
+        f"状态：{status}]"
+    )
+
+
+def _history_to_messages(
+    rows: list[AiMessage],
+    forms_by_message: dict[int, AiReservationForm] | None = None,
+) -> list[HumanMessage | AIMessage]:
+    """把数据库中的历史消息转成 LangChain 消息对象，附带预约卡片摘要"""
     messages: list[HumanMessage | AIMessage] = []
+    form_map = forms_by_message or {}
     for row in rows:
         content = (row.content or "").strip()
+        form = form_map.get(row.id) if row.role == "assistant" else None
+        if form is not None:
+            summary = _history_form_summary(form)
+            content = f"{content}\n\n{summary}" if content else summary
         if not content:
             continue
         if row.role == "user":
@@ -183,6 +209,67 @@ def _history_to_messages(rows: list[AiMessage]) -> list[HumanMessage | AIMessage
     return messages
 
 
+def _parse_form_payload(output: Any) -> dict[str, Any] | None:
+    """从工具输出中解析预约表单数据，解析失败返回 None"""
+    if isinstance(output, ToolMessage):
+        output = output.content
+    text = output if isinstance(output, str) else str(output)
+    try:
+        data = json.loads(text)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(data, dict) or not data.get("ok"):
+        return None
+    form = data.get("form")
+    if not isinstance(form, dict):
+        return None
+    return form
+
+
+def _build_form(
+    pending_form: dict[str, Any],
+    *,
+    conversation_id: int,
+    message_id: int,
+    user_id: int,
+) -> AiReservationForm:
+    """根据工具返回的表单数据构建预约表单 ORM 对象"""
+    return AiReservationForm(
+        conversation_id=conversation_id,
+        message_id=message_id,
+        user_id=user_id,
+        lab_id=int(pending_form["lab_id"]),
+        lab_name=str(pending_form["lab_name"]),
+        equipment_id=pending_form.get("equipment_id"),
+        equipment_name=pending_form.get("equipment_name"),
+        date=str(pending_form["date"]),
+        start_time=str(pending_form["start_time"]),
+        end_time=str(pending_form["end_time"]),
+        remark=pending_form.get("remark"),
+        status=0,
+    )
+
+
+async def _expire_source_form(
+    session: AsyncSession,
+    source_form_id: int | None,
+    *,
+    conversation_id: int,
+    user_id: int,
+) -> None:
+    """编辑卡片后生成了新卡片，把原卡片标记为已失效"""
+    if source_form_id is None:
+        return
+    source_form = await session.get(AiReservationForm, source_form_id)
+    if (
+        source_form is not None
+        and source_form.user_id == user_id
+        and source_form.conversation_id == conversation_id
+        and source_form.status == 0
+    ):
+        source_form.status = 2
+
+
 async def _finalize_stream(
     collector: ai_usage_service.UsageCollector,
     *,
@@ -190,11 +277,13 @@ async def _finalize_stream(
     assistant_content: str,
     assistant_status: int,
     error_message: str | None,
-) -> None:
-    """保存助手消息与用量流水，使用独立会话避免与工具事务互相影响"""
+    pending_form: dict[str, Any] | None = None,
+    source_form_id: int | None = None,
+) -> ReservationFormResponse | None:
+    """保存助手消息、预约表单与用量流水，使用独立会话避免与工具事务互相影响"""
     async with AsyncSessionLocal() as session:
         try:
-            await ai_chat_service.save_assistant_message(
+            message = await ai_chat_service.save_assistant_message(
                 session,
                 conversation_id,
                 assistant_content,
@@ -202,13 +291,35 @@ async def _finalize_stream(
                 error_message=error_message,
                 tool_calls=collector.tool_calls or None,
             )
+            form: AiReservationForm | None = None
+            if pending_form is not None:
+                form = _build_form(
+                    pending_form,
+                    conversation_id=conversation_id,
+                    message_id=message.id,
+                    user_id=collector.user_id,
+                )
+                session.add(form)
+                await session.flush()
+                # 只有成功生成新卡片后才让原卡片失效，失败时原卡片仍可继续提交
+                await _expire_source_form(
+                    session,
+                    source_form_id,
+                    conversation_id=conversation_id,
+                    user_id=collector.user_id,
+                )
             await ai_usage_service.save_usage_log(session, collector)
+            return (
+                ReservationFormResponse.model_validate(form)
+                if form is not None
+                else None
+            )
         except Exception:
             await session.rollback()
             logger.exception("保存 AI 对话记录与用量流水失败")
-            # 流水保存失败时至少保留助手消息，避免刷新后对话缺失
+            # 流水保存失败时至少保留助手消息与预约表单，避免刷新后对话缺失
             try:
-                await ai_chat_service.save_assistant_message(
+                message = await ai_chat_service.save_assistant_message(
                     session,
                     conversation_id,
                     assistant_content,
@@ -216,19 +327,37 @@ async def _finalize_stream(
                     error_message=error_message,
                     tool_calls=collector.tool_calls or None,
                 )
+                form = None
+                if pending_form is not None:
+                    form = _build_form(
+                        pending_form,
+                        conversation_id=conversation_id,
+                        message_id=message.id,
+                        user_id=collector.user_id,
+                    )
+                    session.add(form)
+                    await _expire_source_form(
+                        session,
+                        source_form_id,
+                        conversation_id=conversation_id,
+                        user_id=collector.user_id,
+                    )
                 await session.commit()
+                if form is not None:
+                    await session.refresh(form)
+                    return ReservationFormResponse.model_validate(form)
             except Exception:
                 await session.rollback()
                 logger.exception("保存 AI 助手消息失败")
+            return None
 
 
-async def stream_agent(
-    db: AsyncSession, current_user: User, data: ChatRequest
+async def _run_agent_stream(
+    db: AsyncSession,
+    current_user: User,
+    data: ChatRequest,
 ) -> AsyncIterator[dict]:
-    """运行 Agent 并以事件流形式产出结果，供 SSE 推送给前端
-
-    事件类型：meta / status / tool_start / tool_end / token / done / error
-    """
+    """执行一次 Agent 对话并产出事件，内部复用"""
     if not settings.LLM_API_KEY:
         yield {"type": "error", "message": "未获取到大模型的API Key"}
         return
@@ -243,6 +372,8 @@ async def stream_agent(
     pending_llm: dict[Any, float] = {}
     # 每次知识库检索一个待匹配槽位，按工具调用结束顺序一一对应
     kb_pending: list[dict[str, Any]] = []
+    # 本轮工具生成的预约表单，结束时随助手消息一起落库
+    pending_form: dict[str, Any] | None = None
 
     async def persist(status: int, error_message: str | None) -> None:
         """落库助手消息与流水，成功/失败/中断都只执行一次"""
@@ -252,13 +383,17 @@ async def stream_agent(
         persisted = True
         collector.answer = "".join(answer_parts)
         collector.finish(status, error_message)
-        await _finalize_stream(
+        form = await _finalize_stream(
             collector,
             conversation_id=conversation.id,
             assistant_content="".join(answer_parts),
             assistant_status=status,
             error_message=error_message,
+            pending_form=pending_form,
+            source_form_id=data.source_form_id,
         )
+        if form is not None:
+            yield {"type": "reservation_form", "form": form.model_dump()}
 
     def on_kb_search(query: str, result: kb_service.SearchResult) -> None:
         """知识库检索回调，累计检索次数并记录命中的文档名"""
@@ -292,7 +427,11 @@ async def stream_agent(
         }
 
         history_rows = await ai_chat_service.get_history_messages(db, conversation.id)
-        history = _history_to_messages(history_rows)
+        forms_by_message = await get_forms_by_message_ids(
+            db,
+            [row.id for row in history_rows if row.role == "assistant"],
+        )
+        history = _history_to_messages(history_rows, forms_by_message)
         agent = build_agent(db, current_user, kb_observer=on_kb_search)
         inputs = {"messages": [SystemMessage(content=SYSTEM_PROMPT), *history]}
 
@@ -358,7 +497,8 @@ async def stream_agent(
                     if started is not None
                     else None
                 )
-                preview = _tool_output_preview((event.get("data") or {}).get("output"))
+                output = (event.get("data") or {}).get("output")
+                preview = _tool_output_preview(output)
                 index = tool_call_indexes.pop(run_id, None)
                 if index is not None:
                     tool_call = collector.tool_calls[index]
@@ -368,6 +508,10 @@ async def stream_agent(
                         # 把本次知识库检索命中的文档名挂到对应工具调用上
                         item = kb_pending.pop(0)
                         tool_call["sources"] = item["sources"]
+                if name == "create_reservation_form":
+                    form_payload = _parse_form_payload(output)
+                    if form_payload is not None:
+                        pending_form = form_payload
                 yield {
                     "type": "tool_end",
                     "name": name,
@@ -387,33 +531,56 @@ async def stream_agent(
                     yield {"type": "token", "content": text}
 
         if not sent_token:
-            await persist(2, "大模型没有返回内容")
+            async for event in persist(2, "大模型没有返回内容"):
+                yield event
             yield {"type": "error", "message": "大模型没有返回内容"}
             return
-        # 正常结束：先把助手消息和用量流水落库，再通知前端完成
-        await persist(1, None)
+        # 正常结束：先把助手消息、预约卡片和用量流水落库，再通知前端完成
+        async for event in persist(1, None):
+            yield event
         yield {"type": "done"}
     except BusinessException as exc:
-        await persist(2, exc.message)
+        async for event in persist(2, exc.message):
+            yield event
         yield {"type": "error", "message": exc.message}
     except GraphRecursionError:
         logger.exception("Agent 工具调用次数超过上限")
         message = "工具调用次数过多，请换个问法重试"
-        await persist(2, message)
+        async for event in persist(2, message):
+            yield event
         yield {"type": "error", "message": message}
     except Exception:
         logger.exception("大模型调用失败")
         message = "大模型调用失败，请稍后重试"
-        await persist(2, message)
+        async for event in persist(2, message):
+            yield event
         yield {"type": "error", "message": message}
     finally:
         # 客户端断开或任务被取消时不会走到上面的结束分支，这里补存已生成的部分
         if not persisted and collector is not None and conversation is not None:
             try:
                 # 任务被取消时 shield 让落库操作继续在后台完成
-                await asyncio.shield(persist(3, "用户中断或连接断开"))
+                await asyncio.shield(_drain(persist(3, "用户中断或连接断开")))
             except asyncio.CancelledError:
                 # 外层流任务已取消，后台落库任务会继续执行
                 pass
             except Exception:
                 logger.exception("对话中断后保存记录失败")
+
+
+async def _drain(events: AsyncIterator[dict]) -> None:
+    """消费内部事件生成器，用于只需落库不需要转发事件的场景"""
+    async for _ in events:
+        pass
+
+
+async def stream_agent(
+    db: AsyncSession, current_user: User, data: ChatRequest
+) -> AsyncIterator[dict]:
+    """运行 Agent 并以事件流形式产出结果，供 SSE 推送给前端
+
+    事件类型：meta / status / tool_start / tool_end / token /
+    reservation_form / done / error
+    """
+    async for event in _run_agent_stream(db, current_user, data):
+        yield event

@@ -8,8 +8,8 @@ from app.common.response import Response
 from app.database import AsyncSessionLocal, get_db
 from app.dependencies.auth import get_current_user
 from app.models.user import User
-from app.schemas.ai import ChatRequest
-from app.services import agent_service, ai_chat_service
+from app.schemas.ai import ChatRequest, ReservationFormSubmitRequest
+from app.services import agent_service, ai_chat_service, reservation_form_service
 
 router = APIRouter(prefix="/api/ai", tags=["AI相关接口"])
 
@@ -88,3 +88,17 @@ async def delete_conversation(
     """删除会话及其消息，用量流水保留"""
     await ai_chat_service.delete_conversation(db, current_user.id, conversation_id)
     return Response.success(message="删除会话成功")
+
+
+@router.post("/reservation-forms/{form_id}/submit", response_model=Response)
+async def submit_reservation_form(
+    form_id: int,
+    data: ReservationFormSubmitRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """用户确认或编辑预约卡片后提交预约，仅本人可操作且只能提交一次"""
+    res = await reservation_form_service.submit_reservation_form(
+        db, current_user, form_id, data
+    )
+    return Response.success(message="预约已提交", data=res)

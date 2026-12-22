@@ -10,6 +10,9 @@ class ChatRequest(BaseModel):
         default=None, gt=0, description="会话 ID，不传表示新建会话"
     )
     content: str = Field(min_length=1, max_length=2000, description="用户输入内容")
+    source_form_id: int | None = Field(
+        default=None, gt=0, description="编辑预约卡片后重新生成时，原预约表单 ID"
+    )
 
     @field_validator("content", mode="before")
     @classmethod
@@ -30,6 +33,60 @@ class ConversationResponse(BaseModel):
     create_time: str | None = None
 
 
+class ReservationFormResponse(BaseModel):
+    """预约确认卡片的响应字段"""
+
+    id: int
+    conversation_id: int
+    message_id: int
+    lab_id: int
+    lab_name: str
+    equipment_id: int | None = None
+    equipment_name: str | None = None
+    date: str
+    start_time: str
+    end_time: str
+    remark: str | None = None
+    status: int
+    reservation_id: int | None = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ReservationFormSubmitResponse(BaseModel):
+    """提交预约表单后的响应"""
+
+    form: ReservationFormResponse
+    messages: list["MessageResponse"] = Field(default_factory=list)
+
+
+class ReservationFormSubmitRequest(BaseModel):
+    """用户确认预约表单后提交预约的请求"""
+
+    lab_id: int = Field(gt=0, description="实验室 ID")
+    equipment_id: int | None = Field(default=None, gt=0, description="设备 ID")
+    date: str = Field(min_length=1, max_length=20, description="预约日期 YYYY-MM-DD")
+    start_time: str = Field(min_length=1, max_length=20, description="开始时间 HH:MM")
+    end_time: str = Field(min_length=1, max_length=20, description="结束时间 HH:MM")
+    remark: str | None = Field(default=None, max_length=255, description="备注")
+
+    @field_validator("date", "start_time", "end_time", mode="before")
+    @classmethod
+    def _strip_required(cls, value: object) -> object:
+        """去除首尾空白"""
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
+    @field_validator("remark", mode="before")
+    @classmethod
+    def _empty_remark_to_none(cls, value: object) -> object:
+        """备注为空串时转为 None"""
+        if isinstance(value, str):
+            return value.strip() or None
+        return value
+
+
 class MessageResponse(BaseModel):
     """会话消息的响应字段"""
 
@@ -39,7 +96,11 @@ class MessageResponse(BaseModel):
     status: int
     error_message: str | None = None
     tool_calls: list[dict[str, Any]] | None = None
+    reservation_form: ReservationFormResponse | None = None
     create_time: str | None = None
+
+
+ReservationFormSubmitResponse.model_rebuild()
 
 
 class UsageLogResponse(BaseModel):

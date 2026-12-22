@@ -6,9 +6,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.exceptions import BusinessException
 from app.common.response import PageResponse
-from app.models.ai import AiConversation, AiMessage
+from app.models.ai import AiConversation, AiMessage, AiReservationForm
 from app.models.base import utc_now
-from app.schemas.ai import ChatRequest, ConversationResponse, MessageResponse
+from app.schemas.ai import (
+    ChatRequest,
+    ConversationResponse,
+    MessageResponse,
+    ReservationFormResponse,
+)
 from app.utils.datetime_utils import to_local_str
 
 logger = logging.getLogger(__name__)
@@ -77,7 +82,7 @@ async def save_assistant_message(
     status: int,
     error_message: str | None = None,
     tool_calls: list[dict[str, Any]] | None = None,
-) -> None:
+) -> AiMessage:
     """保存助手消息并更新会话计数，由调用方统一提交事务"""
     message = AiMessage(
         conversation_id=conversation_id,
@@ -93,6 +98,23 @@ async def save_assistant_message(
         conversation.message_count += 1
         conversation.last_message_time = utc_now()
     await db.flush()
+    return message
+
+
+def to_message_response(
+    item: AiMessage, reservation_form: ReservationFormResponse | None = None
+) -> MessageResponse:
+    """把消息 ORM 转成响应，带上时间与可选的预约确认卡片"""
+    return MessageResponse(
+        id=item.id,
+        role=item.role,
+        content=item.content,
+        status=item.status,
+        error_message=item.error_message,
+        tool_calls=item.tool_calls,
+        reservation_form=reservation_form,
+        create_time=to_local_str(item.create_time),
+    )
 
 
 async def get_history_messages(
@@ -109,6 +131,45 @@ async def get_history_messages(
                 )
                 .order_by(AiMessage.id.desc())
                 .limit(MAX_HISTORY_MESSAGES)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return list(reversed(rows))
+
+
+async def get_forms_by_message_ids(
+    db: AsyncSession, message_ids: list[int]
+) -> dict[int, AiReservationForm]:
+    """按助手消息 ID 批量读取预约表单，用于给模型补充卡片上下文"""
+    if not message_ids:
+        return {}
+    rows = (
+        (
+            await db.execute(
+                select(AiReservationForm).where(
+                    AiReservationForm.message_id.in_(message_ids)
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return {item.message_id: item for item in rows}
+
+
+async def get_tail_messages(
+    db: AsyncSession, conversation_id: int, limit: int = 2
+) -> list[AiMessage]:
+    """读取会话最后若干条消息，按时间正序返回"""
+    rows = (
+        (
+            await db.execute(
+                select(AiMessage)
+                .where(AiMessage.conversation_id == conversation_id)
+                .order_by(AiMessage.id.desc())
+                .limit(limit)
             )
         )
         .scalars()
@@ -185,15 +246,27 @@ async def get_conversation_messages(
         .scalars()
         .all()
     )
+    forms = (
+        (
+            await db.execute(
+                select(AiReservationForm).where(
+                    AiReservationForm.conversation_id == conversation_id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    # 一条助手消息最多挂一张预约确认卡片
+    form_by_message = {item.message_id: item for item in forms}
     return [
-        MessageResponse(
-            id=item.id,
-            role=item.role,
-            content=item.content,
-            status=item.status,
-            error_message=item.error_message,
-            tool_calls=item.tool_calls,
-            create_time=to_local_str(item.create_time),
+        to_message_response(
+            item,
+            (
+                ReservationFormResponse.model_validate(form_by_message[item.id])
+                if item.id in form_by_message
+                else None
+            ),
         )
         for item in rows
     ]
@@ -212,6 +285,11 @@ async def delete_conversation(
         raise BusinessException(message="会话不存在")
     if conversation.user_id != user_id:
         raise BusinessException(message="无权限删除该会话", code=403)
+    await db.execute(
+        delete(AiReservationForm).where(
+            AiReservationForm.conversation_id == conversation_id
+        )
+    )
     await db.execute(
         delete(AiMessage).where(AiMessage.conversation_id == conversation_id)
     )
