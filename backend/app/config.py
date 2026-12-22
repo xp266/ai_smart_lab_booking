@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     LLM_MODEL: str
     LLM_API_KEY: str
 
+    # RAG 知识库向量模型：本地模型目录或 HuggingFace 模型名
+    KB_MODEL_PATH: str = "BAAI/bge-small-zh-v1.5"
+
     # 文件上传配置
     MAX_FILE_SIZE: int = 100 * 1024 * 1024  # 100MB
     UPLOAD_DIR: Path = BASE_DIR / "uploads"

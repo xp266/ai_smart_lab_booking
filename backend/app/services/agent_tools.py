@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.common.exceptions import BusinessException
 from app.models.user import User
 from app.schemas.reservation import ReservationCreateRequest
-from app.services import equipment_service, lab_service, reservation_service
+from app.services import equipment_service, kb_service, lab_service, reservation_service
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +29,24 @@ def build_tools(db: AsyncSession, current_user: User) -> list:
     # LangGraph 可能并行执行同一轮的多个 tool_call，
     # 同一个 AsyncSession 不允许并发操作，这里用锁把数据库访问串行化
     db_lock = asyncio.Lock()
+
+    @tool
+    async def search_lab_docs(
+        query: Annotated[
+            str,
+            Field(
+                description="检索关键词或自然语言问题，例如预约规则、开放时间、取消规则、安全规范"
+            ),
+        ],
+    ) -> str:
+        """检索实验室知识库，查询预约规则、开放时间、安全规范、设备使用等说明资料"""
+        try:
+            # 向量编码和 Chroma 检索是同步阻塞操作，放到线程里避免卡住事件循环
+            content = await asyncio.to_thread(kb_service.search, query)
+            return content or "没有检索到相关的资料"
+        except Exception:
+            logger.exception("检索实验室知识库失败")
+            return _error("检索实验室知识库失败")
 
     @tool
     async def list_open_labs(
@@ -144,4 +162,10 @@ def build_tools(db: AsyncSession, current_user: User) -> list:
         """获取服务器当前日期，用于把今天、明天、后天换算成具体日期，返回 YYYY-MM-DD"""
         return datetime.now().strftime("%Y-%m-%d")
 
-    return [list_open_labs, list_lab_equipments, create_lab_reservation, get_today]
+    return [
+        search_lab_docs,
+        list_open_labs,
+        list_lab_equipments,
+        create_lab_reservation,
+        get_today,
+    ]
