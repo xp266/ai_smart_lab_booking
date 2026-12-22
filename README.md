@@ -55,6 +55,9 @@
 | 实验室知识库 RAG | ✅ | markdown 知识文档，Chroma 持久化向量检索，Agent 通过 `search_lab_docs` 按需查阅 |
 | AI 智能助手 | ✅ | LangGraph Agent，工具调用查知识库/实验室/设备、确认后提交预约 |
 | 流式输出 | ✅ | SSE 推送状态、工具开始/结束过程与逐字 token |
+| AI 会话持久化 | ✅ | 多会话管理，历史栏默认收起可展开，刷新可回放历史；只取最近 20 条成功消息作为上下文；失败/中断消息落库保留 |
+| AI 用量流水 | ✅ | 每轮一条汇总 + 每次模型调用一条明细；采集 token、推理/模型缓存、工具耗时、首字/总耗时、预估费用 |
+| AI 用量看板 | ✅ | 仅管理员：统计卡片、多条件筛选、流水列表与详情抽屉（问答快照、模型/工具明细） |
 | 系统首页 | ✅ | 欢迎区、统计卡片、能力说明、按角色展示快捷入口 |
 
 ## 接口一览
@@ -118,7 +121,19 @@ AI 流式接口返回 `text/event-stream`，每帧格式为 `data: {json}\n\n`�
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| POST | `/api/ai/chat/stream` | 登录 | SSE 流式对话，事件类型：`status` / `tool_start` / `tool_end` / `token` / `done` / `error` |
+| POST | `/api/ai/chat/stream` | 登录 | SSE 流式对话，请求体 `{ conversation_id?, content }`，事件类型：`meta` / `status` / `tool_start` / `tool_end` / `token` / `done` / `error` |
+| GET | `/api/ai/conversations?page=1&page_size=50` | 登录 | 当前用户的会话列表，按最后消息时间倒序 |
+| GET | `/api/ai/conversations/{conversation_id}/messages` | 登录 | 某个会话的全部消息（含工具调用摘要），仅本人 |
+| DELETE | `/api/ai/conversations/{conversation_id}` | 登录 | 删除会话及消息，用量流水保留 |
+
+**AI 用量流水（仅管理员）**
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/ai/usage/list?page=1&page_size=10` | 分页查询，支持 `start_date` / `end_date` / `user_key_words` / `status` / `cache_hit` / `model` |
+| GET | `/api/ai/usage/stats` | 聚合统计：请求数、token、模型缓存命中率、预估费用 |
+| GET | `/api/ai/usage/models` | 流水里出现过的模型名称，用于筛选项 |
+| GET | `/api/ai/usage/{log_id}` | 单条详情：问答快照、工具调用明细、每次模型调用明细 |
 
 **文件**
 
@@ -143,7 +158,8 @@ ai_smart_lab_booking/
 │   │   └── script.py.mako            # 迁移文件模板
 │   ├── app/
 │   │   ├── api/                      # 路由层：只做参数接收与响应封装
-│   │   │   ├── ai.py                 # AI 流式对话（SSE）
+│   │   │   ├── ai.py                 # AI 流式对话（SSE）与会话管理
+│   │   │   ├── ai_usage.py           # AI 用量流水查询（仅管理员）
 │   │   │   ├── auth.py               # 登录 / 注册
 │   │   │   ├── equipment.py          # 设备管理
 │   │   │   ├── files.py              # 文件上传
@@ -157,13 +173,14 @@ ai_smart_lab_booking/
 │   │   ├── dependencies/
 │   │   │   └── auth.py               # JWT 鉴权依赖、管理员校验
 │   │   ├── models/                   # ORM 模型
+│   │   │   ├── ai.py                 # AI 会话、消息、用量流水、模型调用明细
 │   │   │   ├── base.py               # 基类：id / create_time / update_time
 │   │   │   ├── equipment.py          # 设备表
 │   │   │   ├── lab.py                # 实验室表
 │   │   │   ├── reservation.py        # 预约表
 │   │   │   └── user.py               # 用户表
 │   │   ├── schemas/                  # 请求与响应模型
-│   │   │   ├── ai.py                 # 对话消息与请求
+│   │   │   ├── ai.py                 # 对话请求、会话、消息、用量流水与统计响应
 │   │   │   ├── auth.py               # 登录、注册请求与登录响应
 │   │   │   ├── equipment.py          # 设备请求与响应
 │   │   │   ├── file.py               # 上传文件响应
@@ -171,8 +188,10 @@ ai_smart_lab_booking/
 │   │   │   ├── reservation.py        # 预约请求、响应与审核请求
 │   │   │   └── user.py               # 用户请求与响应
 │   │   ├── services/                 # 业务逻辑层
-│   │   │   ├── agent_service.py      # LangGraph Agent 构建与 SSE 事件流
+│   │   │   ├── agent_service.py      # LangGraph Agent 构建、SSE 事件流与用量采集
 │   │   │   ├── agent_tools.py        # Agent 工具（异步，复用业务 service 与知识库）
+│   │   │   ├── ai_chat_service.py    # 会话与消息持久化、历史上下文加载
+│   │   │   ├── ai_usage_service.py   # 用量采集器、流水落库、列表/详情/统计
 │   │   │   ├── auth_service.py       # 认证与注册的落库逻辑
 │   │   │   ├── equipment_service.py  # 设备业务逻辑
 │   │   │   ├── file_service.py       # 文件保存逻辑
@@ -181,6 +200,7 @@ ai_smart_lab_booking/
 │   │   │   ├── reservation_service.py # 预约业务逻辑与过期扫描任务
 │   │   │   └── user_service.py       # 用户业务逻辑
 │   │   ├── utils/
+│   │   │   ├── datetime_utils.py     # UTC 与本地时间、日期筛选范围转换
 │   │   │   ├── jwt.py                # token 签发与解析
 │   │   │   └── password.py           # 密码哈希与校验
 │   │   ├── config.py                 # 配置项与校验，启动即校验密钥强度
@@ -200,7 +220,8 @@ ai_smart_lab_booking/
 │   ├── src/
 │   │   ├── api/
 │   │   │   ├── request.ts            # axios 实例、token 注入、响应拆信封
-│   │   │   ├── ai.ts                 # AI 流式对话（fetch + ReadableStream）
+│   │   │   ├── ai.ts                 # AI 流式对话（fetch + ReadableStream）与会话接口
+│   │   │   ├── aiUsage.ts            # AI 用量流水与统计接口
 │   │   │   ├── auth.ts               # 登录 / 注册接口
 │   │   │   ├── equipment.ts          # 设备接口
 │   │   │   ├── file.ts               # 文件上传接口
@@ -217,6 +238,8 @@ ai_smart_lab_booking/
 │   │   │   └── index.ts              # 路由表、登录守卫、管理员守卫
 │   │   ├── stores/
 │   │   │   └── user.ts               # 登录态与用户信息，localStorage 持久化
+│   │   ├── utils/
+│   │   │   └── markdown.ts           # markdown 渲染 + DOMPurify 清理
 │   │   ├── views/
 │   │   │   ├── Login.vue             # 登录页
 │   │   │   ├── Register.vue          # 注册页
@@ -230,7 +253,8 @@ ai_smart_lab_booking/
 │   │   │   ├── LabEquipment.vue      # 实验室设备列表（学生）
 │   │   │   ├── MyReservation.vue     # 我的预约
 │   │   │   ├── AuditReservation.vue  # 预约审核（管理员）
-│   │   │   └── AIChat.vue            # AI 智能助手（流式对话）
+│   │   │   ├── AIChat.vue            # AI 智能助手（多会话 + 流式对话）
+│   │   │   └── AiUsage.vue           # AI 用量流水看板（管理员）
 │   │   ├── App.vue
 │   │   └── main.ts                   # 应用入口，挂载 Pinia / Router / Element Plus
 │   ├── env.d.ts                      # 环境类型与 RouteMeta 扩展
@@ -311,6 +335,9 @@ npm run dev
 | `UPLOAD_DIR` | | 上传目录，默认 `backend/uploads` |
 | `ALLOWED_EXTENSIONS` | | 允许的后缀，逗号分隔 |
 | `KB_MODEL_PATH` | | 知识库向量模型，本地模型目录或 HuggingFace 模型名，默认 `BAAI/bge-small-zh-v1.5` |
+| `LLM_INPUT_PRICE` | | 输入 token 单价（元 / 百万 token），默认 0 表示不计费用 |
+| `LLM_OUTPUT_PRICE` | | 输出 token 单价（元 / 百万 token），默认 0 表示不计费用 |
+| `LLM_CACHED_INPUT_PRICE` | | 缓存命中输入 token 单价，不填时与 `LLM_INPUT_PRICE` 相同 |
 
 ## 常用命令
 
@@ -347,4 +374,18 @@ npm run format      # prettier 格式化 src/
 - 索引按文档内容 hash 持久化在 `backend/data/chroma/`：新增、修改或删除 `data/kb/` 下的 markdown 文件后重启后端会自动全量重建，无需手动删除索引目录。
 - 服务启动时在 lifespan 中通过 `asyncio.to_thread` 预热向量模型并预热检索，工具调用也在线程中执行，避免阻塞事件循环拖慢 SSE 首字。
 - 系统提示词要求知识类问题优先调用 `search_lab_docs` 并依据资料回答，不编造资料外内容；当前开放实验室与实时信息走 `list_open_labs`；提交预约前必须先复述实验室/设备、日期、时段并等待用户确认。
-- 对话记录只保存在页面内存中，刷新页面会清空。
+
+### 会话持久化
+
+- 对话按会话保存在 `ai_conversations` 与 `ai_messages` 表，`POST /api/ai/chat/stream` 首次不传 `conversation_id` 会新建会话并返回 `meta` 事件（会话 ID、标题、请求 ID），前端据此刷新侧栏。
+- 每次请求以数据库中的历史为准：读取该会话最近 20 条成功消息（10 轮）作为上下文，前端不再上传历史；失败或中断的助手消息保留展示但不进入后续上下文。
+- 成功/失败/用户中断（断开连接）都会把助手消息与用量流水落库；正常结束时先落库再发 `done` 事件，中断时用 `asyncio.shield` 保证落库完成。
+- 删除会话会级联删除消息，但用量流水保存账号、姓名、会话标题快照且不设外键，审计记录不受影响。
+
+### 用量流水
+
+- 一轮对话对应一条 `ai_usage_logs`（汇总），每次模型调用对应一条 `ai_llm_calls`（明细：第几步、模型、输入/输出/推理/缓存 token、耗时、`finish_reason`）；工具调用以 JSON 存在流水里，包含参数、结果预览、耗时和命中的知识库文档。
+- 用量通过 LangGraph `astream_events` 采集：`on_chat_model_end` 读取 `usage_metadata`（`ChatOpenAI` 开启 `stream_usage=True`），`on_tool_start` / `on_tool_end` 记录工具耗时，首个 `token` 记录首字耗时。
+- 缓存指标为模型侧 `cached_tokens / input_tokens`，即服务商返回的上下文缓存命中。
+- 预估费用按 `.env` 中每百万 token 单价计算；未配置时显示 `-`，不硬编码价格。
+- 管理员在「AI 用量流水」页面（`/manager/ai-usage`）查看统计卡片、按日期/用户/状态/模型缓存筛选流水，点击详情查看问答快照、每次模型调用与工具调用明细。
