@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+from collections.abc import Callable
 from datetime import datetime
 from typing import Annotated
 
@@ -24,7 +25,11 @@ def _error(message: str) -> str:
     return json.dumps({"ok": False, "error": message}, ensure_ascii=False)
 
 
-def build_tools(db: AsyncSession, current_user: User) -> list:
+def build_tools(
+    db: AsyncSession,
+    current_user: User,
+    kb_observer: Callable[[str, kb_service.SearchResult], None] | None = None,
+) -> list:
     """构建本次对话可用的工具，db 与当前用户通过闭包注入"""
     # LangGraph 可能并行执行同一轮的多个 tool_call，
     # 同一个 AsyncSession 不允许并发操作，这里用锁把数据库访问串行化
@@ -42,8 +47,10 @@ def build_tools(db: AsyncSession, current_user: User) -> list:
         """检索实验室知识库，查询预约规则、开放时间、安全规范、设备使用等说明资料"""
         try:
             # 向量编码和 Chroma 检索是同步阻塞操作，放到线程里避免卡住事件循环
-            content = await asyncio.to_thread(kb_service.search, query)
-            return content or "没有检索到相关的资料"
+            result = await asyncio.to_thread(kb_service.search_with_sources, query)
+            if kb_observer is not None:
+                kb_observer(query, result)
+            return result.content or "没有检索到相关的资料"
         except Exception:
             logger.exception("检索实验室知识库失败")
             return _error("检索实验室知识库失败")

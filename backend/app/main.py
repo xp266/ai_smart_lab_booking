@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 
 from app.api.ai import router as ai_router
+from app.api.ai_usage import router as ai_usage_router
 from app.api.auth import router as auth_router
 from app.api.equipment import router as equipment_router
 from app.api.files import router as files_router
@@ -91,6 +92,9 @@ app.include_router(reservation_router)
 
 # 大模型路由
 app.include_router(ai_router)
+
+# AI 用量流水路由
+app.include_router(ai_usage_router)
 
 # 上传文件静态访问；目录在 lifespan 中创建，因此关闭导入时的目录检查
 app.mount(

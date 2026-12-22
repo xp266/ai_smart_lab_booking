@@ -1,6 +1,7 @@
 import hashlib
 import logging
 import threading
+from dataclasses import dataclass
 from pathlib import Path
 
 import chromadb
@@ -25,6 +26,14 @@ TOP_K = 2
 
 _collection: Collection | None = None
 _init_lock = threading.Lock()
+
+
+@dataclass(frozen=True)
+class SearchResult:
+    """一次知识库检索的结果与命中的文档名"""
+
+    content: str
+    sources: list[str]
 
 
 def _resolve_model_path() -> str:
@@ -111,28 +120,36 @@ def warmup() -> None:
         col.query(query_texts=["预热"], n_results=1)
 
 
-def search(query: str) -> str:
-    """按语义相似度检索知识库，返回拼好的相关资料，没有命中返回空字符串"""
+def search_with_sources(query: str) -> SearchResult:
+    """按语义相似度检索知识库，返回拼好的相关内容和命中的文档名"""
     query = (query or "").strip()
     if not query:
-        return ""
+        return SearchResult(content="", sources=[])
     col = get_collection()
     total = col.count()
     if total == 0:
-        return ""
+        return SearchResult(content="", sources=[])
     result = col.query(query_texts=[query], n_results=min(CANDIDATE_LIMIT, total))
     docs = (result.get("documents") or [[]])[0]
     metas = (result.get("metadatas") or [[]])[0]
     distances = (result.get("distances") or [[]])[0]
-    hits: list[tuple[float, str]] = []
+    hits: list[tuple[float, str, str]] = []
     for doc, meta, distance in zip(docs, metas, distances):
         # Chroma 返回距离，换算成 0~1 的相关度，越大越相关
         score = 1 / (1 + float(distance))
         if score < MIN_SCORE:
             continue
         source = (meta or {}).get("source") or ""
-        hits.append((score, f"[{source}]\n{doc}"))
+        hits.append((score, source, f"[{source}]\n{doc}"))
     hits.sort(key=lambda item: item[0], reverse=True)
-    selected = [content for _, content in hits[:TOP_K]]
+    selected = hits[:TOP_K]
     logger.debug("知识库检索 query=%r 候选=%d 命中=%d", query, len(docs), len(selected))
-    return "\n\n".join(selected)
+    return SearchResult(
+        content="\n\n".join(item[2] for item in selected),
+        sources=[item[1] for item in selected],
+    )
+
+
+def search(query: str) -> str:
+    """按语义相似度检索知识库，返回拼好的相关资料，没有命中返回空字符串"""
+    return search_with_sources(query).content
