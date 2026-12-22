@@ -251,6 +251,33 @@ export interface ToolCallDetail {
   sources?: string[]
 }
 
+/** 对应后端 ReservationFormResponse，AI 生成的预约确认卡片 */
+export interface ReservationFormInfo {
+  id: number
+  conversation_id: number
+  message_id: number
+  lab_id: number
+  lab_name: string
+  equipment_id: number | null
+  equipment_name: string | null
+  date: string
+  start_time: string
+  end_time: string
+  remark: string | null
+  status: number
+  reservation_id: number | null
+}
+
+/** 对应后端 ReservationFormSubmitRequest */
+export interface ReservationFormSubmitPayload {
+  lab_id: number
+  equipment_id?: number | null
+  date: string
+  start_time: string
+  end_time: string
+  remark?: string | null
+}
+
 /** 对应后端 MessageResponse */
 export interface ConversationMessage {
   id: number
@@ -259,7 +286,26 @@ export interface ConversationMessage {
   status: number
   error_message: string | null
   tool_calls: ToolCallDetail[] | null
+  reservation_form: ReservationFormInfo | null
   create_time: string | null
+}
+
+/** 对应后端 ReservationFormSubmitResponse */
+export interface ReservationFormSubmitResponse {
+  form: ReservationFormInfo
+  messages: ConversationMessage[]
+}
+
+/** 编辑预约卡片时传给前端的表单数据，用于拼装发给 AI 的修改说明 */
+export interface ReservationFormEditPayload {
+  lab_id: number
+  lab_name: string
+  equipment_id: number | null
+  equipment_name: string | null
+  date: string
+  start_time: string
+  end_time: string
+  remark: string | null
 }
 
 /** AI 流式对话的 SSE 事件 */
@@ -269,6 +315,7 @@ export type ChatStreamEvent =
   | { type: 'tool_start'; name: string; label: string }
   | { type: 'tool_end'; name: string; label: string; preview?: string }
   | { type: 'token'; content: string }
+  | { type: 'reservation_form'; form: ReservationFormInfo }
   | { type: 'done' }
   | { type: 'error'; message: string }
 
