@@ -232,11 +232,121 @@ export interface ChatMessage {
   content: string
 }
 
+/** 对应后端 ConversationResponse */
+export interface ConversationInfo {
+  id: number
+  title: string
+  message_count: number
+  last_message_time: string | null
+  create_time: string | null
+}
+
+/** 工具调用明细，对应后端 ai_usage_logs.tool_calls 与 ai_messages.tool_calls */
+export interface ToolCallDetail {
+  name: string
+  label: string
+  arguments?: string
+  preview?: string
+  duration_ms?: number | null
+  sources?: string[]
+}
+
+/** 对应后端 MessageResponse */
+export interface ConversationMessage {
+  id: number
+  role: 'user' | 'assistant'
+  content: string
+  status: number
+  error_message: string | null
+  tool_calls: ToolCallDetail[] | null
+  create_time: string | null
+}
+
 /** AI 流式对话的 SSE 事件 */
 export type ChatStreamEvent =
+  | { type: 'meta'; conversation_id: number; request_id: string; title: string }
   | { type: 'status'; message: string }
   | { type: 'tool_start'; name: string; label: string }
   | { type: 'tool_end'; name: string; label: string; preview?: string }
   | { type: 'token'; content: string }
   | { type: 'done' }
   | { type: 'error'; message: string }
+
+/** 对应后端 LlmCallResponse */
+export interface LlmCallInfo {
+  id: number
+  step_no: number
+  model: string
+  input_tokens: number
+  output_tokens: number
+  reasoning_tokens: number
+  cached_tokens: number
+  total_tokens: number
+  latency_ms: number
+  finish_reason: string | null
+}
+
+/** 对应后端 UsageLogResponse */
+export interface AiUsageLogInfo {
+  id: number
+  request_id: string
+  user_id: number
+  username: string
+  user_name: string
+  conversation_id: number | null
+  conversation_title: string | null
+  question: string
+  model: string
+  status: number
+  error_message: string | null
+  llm_call_count: number
+  tool_call_count: number
+  input_tokens: number
+  output_tokens: number
+  reasoning_tokens: number
+  cached_tokens: number
+  total_tokens: number
+  kb_search_count: number
+  first_token_ms: number | null
+  duration_ms: number | null
+  estimated_cost: number | null
+  cache_hit: boolean
+  create_time: string | null
+}
+
+/** 对应后端 UsageLogDetailResponse */
+export interface AiUsageLogDetail extends AiUsageLogInfo {
+  answer: string | null
+  tool_calls: ToolCallDetail[] | null
+  llm_calls: LlmCallInfo[]
+}
+
+/** 对应后端 UsageStatsResponse */
+export interface UsageStats {
+  total_requests: number
+  success_count: number
+  failed_count: number
+  interrupted_count: number
+  running_count: number
+  total_tokens: number
+  input_tokens: number
+  output_tokens: number
+  reasoning_tokens: number
+  cached_tokens: number
+  model_cache_hit_rate: number
+  kb_search_count: number
+  estimated_cost: number | null
+  has_cost_config: boolean
+}
+
+/** 用量流水查询参数，对应后端 /api/ai/usage/list 的 query */
+export interface UsagePageQuery {
+  page: number
+  page_size: number
+  start_date?: string
+  end_date?: string
+  user_key_words?: string
+  status?: number
+  cache_hit?: boolean
+  model?: string
+}

@@ -1,12 +1,13 @@
-import { ApiError, getToken, triggerUnauthorized } from './request'
-import type { ChatMessage, ChatStreamEvent } from './types'
+import { ApiError, getToken, http, triggerUnauthorized } from './request'
+import type { ChatStreamEvent, ConversationInfo, ConversationMessage, PageResult } from './types'
 
 const STREAM_URL = '/api/ai/chat/stream'
 
-/** AI 流式对话：onEvent 每收到一条 SSE 事件回调一次 */
+/** AI 流式对话：服务端按会话保存历史，onEvent 每收到一条 SSE 事件回调一次 */
 export const chatStreamApi = async (
-  messages: ChatMessage[],
+  content: string,
   onEvent: (event: ChatStreamEvent) => void,
+  conversationId?: number | null,
 ): Promise<void> => {
   const token = getToken()
   const res = await fetch(STREAM_URL, {
@@ -17,7 +18,10 @@ export const chatStreamApi = async (
       // EventSource 带不了自定义头，这里用 fetch 手动携带 JWT
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
-    body: JSON.stringify({ messages }),
+    body: JSON.stringify({
+      content,
+      ...(conversationId ? { conversation_id: conversationId } : {}),
+    }),
   })
 
   if (res.status === 401) {
@@ -75,3 +79,23 @@ export const chatStreamApi = async (
     }
   }
 }
+
+/** 获取当前用户的会话列表 */
+export const getConversationListApi = (
+  page = 1,
+  pageSize = 50,
+): Promise<PageResult<ConversationInfo>> =>
+  http.get<PageResult<ConversationInfo>>('/ai/conversations', {
+    page,
+    page_size: pageSize,
+  })
+
+/** 获取某个会话的全部消息 */
+export const getConversationMessagesApi = (
+  conversationId: number,
+): Promise<ConversationMessage[]> =>
+  http.get<ConversationMessage[]>(`/ai/conversations/${conversationId}/messages`)
+
+/** 删除会话及其消息 */
+export const deleteConversationApi = (conversationId: number): Promise<null> =>
+  http.delete<null>(`/ai/conversations/${conversationId}`)

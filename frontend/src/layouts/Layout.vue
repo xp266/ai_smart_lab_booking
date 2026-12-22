@@ -61,6 +61,10 @@
               <el-icon><ChatDotRound /></el-icon>
               <span>AI 智能助手</span>
             </el-menu-item>
+            <el-menu-item v-if="isAdmin" index="/manager/ai-usage">
+              <el-icon><DataAnalysis /></el-icon>
+              <span>AI 用量流水</span>
+            </el-menu-item>
           </el-menu>
         </el-aside>
         <el-main>
@@ -78,6 +82,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   ArrowDown,
   ChatDotRound,
+  DataAnalysis,
   DocumentChecked,
   House,
   Lock,

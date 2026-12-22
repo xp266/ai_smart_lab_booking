@@ -43,6 +43,13 @@ const router = createRouter({
           meta: { requiresAdmin: true },
         },
         {
+          path: 'ai-usage',
+          name: 'AiUsage',
+          component: () => import('@/views/AiUsage.vue'),
+          // 仅管理员可访问，学生直接输地址也会被守卫拦下
+          meta: { requiresAdmin: true },
+        },
+        {
           path: 'lab',
           name: 'Lab',
           component: () => import('@/views/Lab.vue'),

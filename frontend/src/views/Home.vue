@@ -82,6 +82,10 @@ const features = [
     title: '流式对话',
     desc: '回答逐字输出，工具调用过程实时可见，确认信息后提交预约。',
   },
+  {
+    title: '会话与流水',
+    desc: '对话记录按会话保存，多步模型调用、工具调用、Token 与缓存命中全程可追溯。',
+  },
 ]
 
 const shortcuts = computed(() => {
@@ -92,6 +96,7 @@ const shortcuts = computed(() => {
       { label: '设备管理', path: '/manager/device' },
       { label: '用户管理', path: '/manager/user' },
       { label: '预约审核', path: '/manager/audit-reservation' },
+      { label: 'AI 用量流水', path: '/manager/ai-usage' },
     )
   } else {
     list.push(
