@@ -2,7 +2,7 @@
 
 基于 Agent 的实验室智能预约系统，前后端分离架构。
 
-覆盖完整的实验室预约业务（实验室、设备、预约、审核、取消），并接入基于 LangGraph 的智能预约 Agent：支持工具调用查库、确认后提交预约、SSE 流式输出与过程可见。
+覆盖完整的实验室预约业务（实验室、设备、预约、审核、取消），并接入基于 LangGraph 的智能预约 Agent：支持 RAG 知识库检索、工具调用查库、确认后提交预约、SSE 流式输出与过程可见。
 
 ## 技术栈
 
@@ -19,6 +19,8 @@
 | LangGraph | Agent 状态图编排（StateGraph + ToolNode） |
 | LangChain / langchain-openai | 工具定义（@tool）与 ChatOpenAI 异步调用 |
 | OpenAI SDK | 兼容 OpenAI 接口的大模型调用 |
+| Chroma | 本地向量数据库，持久化实验室知识库索引 |
+| sentence-transformers | 中文向量模型 `bge-small-zh-v1.5`，用于知识库语义检索 |
 
 **前端**
 
@@ -50,7 +52,8 @@
 | 我的预约 | ✅ | 分页、按状态筛选、本人待审核预约可取消 |
 | 预约审核 | ✅ | 仅管理员，默认筛选待审核，可通过或拒绝 |
 | 过期待审核自动取消 | ✅ | 后台任务启动时立即扫描，之后每 60 秒扫描一次 |
-| AI 智能助手 | ✅ | LangGraph Agent，工具调用查实验室/设备、确认后提交预约 |
+| 实验室知识库 RAG | ✅ | markdown 知识文档，Chroma 持久化向量检索，Agent 通过 `search_lab_docs` 按需查阅 |
+| AI 智能助手 | ✅ | LangGraph Agent，工具调用查知识库/实验室/设备、确认后提交预约 |
 | 流式输出 | ✅ | SSE 推送状态、工具开始/结束过程与逐字 token |
 | 系统首页 | ✅ | 欢迎区、统计卡片、能力说明、按角色展示快捷入口 |
 
@@ -169,10 +172,11 @@ ai_smart_lab_booking/
 │   │   │   └── user.py               # 用户请求与响应
 │   │   ├── services/                 # 业务逻辑层
 │   │   │   ├── agent_service.py      # LangGraph Agent 构建与 SSE 事件流
-│   │   │   ├── agent_tools.py        # Agent 工具（异步，复用业务 service）
+│   │   │   ├── agent_tools.py        # Agent 工具（异步，复用业务 service 与知识库）
 │   │   │   ├── auth_service.py       # 认证与注册的落库逻辑
 │   │   │   ├── equipment_service.py  # 设备业务逻辑
 │   │   │   ├── file_service.py       # 文件保存逻辑
+│   │   │   ├── kb_service.py         # RAG 知识库：加载模型、向量索引自动重建、语义检索
 │   │   │   ├── lab_service.py        # 实验室业务逻辑
 │   │   │   ├── reservation_service.py # 预约业务逻辑与过期扫描任务
 │   │   │   └── user_service.py       # 用户业务逻辑
@@ -182,6 +186,10 @@ ai_smart_lab_booking/
 │   │   ├── config.py                 # 配置项与校验，启动即校验密钥强度
 │   │   ├── database.py               # 异步引擎、会话工厂、get_db 依赖
 │   │   └── main.py                   # 应用入口，注册路由、CORS、异常处理器
+│   ├── data/
+│   │   ├── chroma/                   # Chroma 向量索引持久化目录（自动生成，已 gitignore）
+│   │   └── kb/                       # 实验室知识库 markdown 文档
+│   ├── models/                       # 本地向量模型目录（可选，已 gitignore）
 │   ├── alembic.ini                   # Alembic 主配置
 │   ├── pyproject.toml                # Ruff 格式化与检查配置
 │   ├── requirements.txt              # 后端依赖
@@ -263,6 +271,8 @@ alembic upgrade head
 uvicorn app.main:app --reload --port 7999
 ```
 
+首次启动会自动下载中文向量模型 `BAAI/bge-small-zh-v1.5`（约 90MB），并把 `backend/data/kb/` 下的 markdown 文档导入 `backend/data/chroma/`。网络不便时可手动把模型放到 `backend/models/bge-small-zh-v1.5`，并在 `.env` 中设置 `KB_MODEL_PATH=./models/bge-small-zh-v1.5`。
+
 ### 2. 前端
 
 需要 Node.js `^22.18.0 || >=24.12.0`。
@@ -300,6 +310,7 @@ npm run dev
 | `MAX_FILE_SIZE` | | 上传文件大小上限（字节），默认 100MB |
 | `UPLOAD_DIR` | | 上传目录，默认 `backend/uploads` |
 | `ALLOWED_EXTENSIONS` | | 允许的后缀，逗号分隔 |
+| `KB_MODEL_PATH` | | 知识库向量模型，本地模型目录或 HuggingFace 模型名，默认 `BAAI/bge-small-zh-v1.5` |
 
 ## 常用命令
 
@@ -331,6 +342,9 @@ npm run format      # prettier 格式化 src/
 
 - 对话走 `POST /api/ai/chat/stream`（SSE），前端使用 `fetch` + `ReadableStream` 读取事件并逐字展示。
 - Agent 基于 LangGraph `StateGraph`：`agent` 节点调用模型，`tools` 节点执行工具，`tools_condition` 决定继续调工具还是结束。
-- 工具在 `agent_tools.py` 中定义，全部复用已有业务 service（异步），包括：查询开放实验室、查询实验室设备、创建预约、获取当前日期。
-- 系统提示词要求模型在提交预约前必须先复述实验室/设备、日期、时段并等待用户确认。
+- 工具在 `agent_tools.py` 中定义，全部复用已有业务 service（异步），包括：检索实验室知识库（`search_lab_docs`）、查询开放实验室、查询实验室设备、创建预约、获取当前日期。
+- RAG 知识库文档放在 `backend/data/kb/`（预约规则、审核取消、开放时间、安全规范、设备使用、违规处理、常见问题、各实验室简介等），整篇导入 Chroma 向量库；检索时先取 5 篇候选，按相关度 `1 / (1 + 距离) >= 0.62` 过滤后最多取 2 篇交给模型。
+- 索引按文档内容 hash 持久化在 `backend/data/chroma/`：新增、修改或删除 `data/kb/` 下的 markdown 文件后重启后端会自动全量重建，无需手动删除索引目录。
+- 服务启动时在 lifespan 中通过 `asyncio.to_thread` 预热向量模型并预热检索，工具调用也在线程中执行，避免阻塞事件循环拖慢 SSE 首字。
+- 系统提示词要求知识类问题优先调用 `search_lab_docs` 并依据资料回答，不编造资料外内容；当前开放实验室与实时信息走 `list_open_labs`；提交预约前必须先复述实验室/设备、日期、时段并等待用户确认。
 - 对话记录只保存在页面内存中，刷新页面会清空。
