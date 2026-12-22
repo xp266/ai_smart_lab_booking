@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
@@ -23,13 +24,20 @@ from app.common.exceptions import (
     validation_exception_handler,
 )
 from app.config import settings
-from app.services import reservation_service
+from app.services import kb_service, reservation_service
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """应用启动时确保上传目录存在，并启动过期预约自动取消任务"""
+    """应用启动时创建上传目录、预热向量库并启动过期预约自动取消任务"""
     settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    # 预热向量库：把模型加载与首次检索挪到启动阶段，避免拖慢首个请求触发前端超时
+    try:
+        await asyncio.to_thread(kb_service.warmup)
+    except Exception:
+        logger.exception("向量库预热失败，服务继续启动")
     # 启动项目时开启异步的扫描任务
     task = asyncio.create_task(reservation_service.run_expire_scan())
     try:
