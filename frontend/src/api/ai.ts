@@ -1,5 +1,12 @@
 import { ApiError, getToken, http, triggerUnauthorized } from './request'
-import type { ChatStreamEvent, ConversationInfo, ConversationMessage, PageResult } from './types'
+import type {
+  ChatStreamEvent,
+  ConversationInfo,
+  ConversationMessage,
+  PageResult,
+  ReservationFormSubmitPayload,
+  ReservationFormSubmitResponse,
+} from './types'
 
 const STREAM_URL = '/api/ai/chat/stream'
 
@@ -8,6 +15,7 @@ export const chatStreamApi = async (
   content: string,
   onEvent: (event: ChatStreamEvent) => void,
   conversationId?: number | null,
+  sourceFormId?: number | null,
 ): Promise<void> => {
   const token = getToken()
   const res = await fetch(STREAM_URL, {
@@ -21,6 +29,7 @@ export const chatStreamApi = async (
     body: JSON.stringify({
       content,
       ...(conversationId ? { conversation_id: conversationId } : {}),
+      ...(sourceFormId ? { source_form_id: sourceFormId } : {}),
     }),
   })
 
@@ -99,3 +108,10 @@ export const getConversationMessagesApi = (
 /** 删除会话及其消息 */
 export const deleteConversationApi = (conversationId: number): Promise<null> =>
   http.delete<null>(`/ai/conversations/${conversationId}`)
+
+/** 确认预约卡片并提交预约，仅本人可操作且只能提交一次 */
+export const submitReservationFormApi = (
+  formId: number,
+  payload: ReservationFormSubmitPayload,
+): Promise<ReservationFormSubmitResponse> =>
+  http.post<ReservationFormSubmitResponse>(`/ai/reservation-forms/${formId}/submit`, payload)

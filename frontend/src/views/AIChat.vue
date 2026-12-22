@@ -53,20 +53,32 @@
               class="message-row"
               :class="item.role === 'user' ? 'message-row-user' : ''"
             >
-              <div
-                class="message-bubble"
-                :class="item.role === 'user' ? 'message-bubble-user' : ''"
-              >
-                <template v-if="item.role === 'assistant'">
-                  <div v-if="item.statusText" class="message-status">{{ item.statusText }}</div>
-                  <div v-if="item.steps && item.steps.length" class="message-steps">
-                    <div v-for="(step, i) in item.steps" :key="i">· {{ step }}</div>
-                  </div>
-                  <div v-if="item.failed" class="message-error">
-                    {{ item.errorMessage || '本次回复失败' }}
-                  </div>
-                </template>
-                <div class="message-content" v-html="renderMarkdown(item.content)"></div>
+              <div class="message-block" :class="item.reservationForm ? 'message-block-wide' : ''">
+                <div
+                  class="message-bubble"
+                  :class="item.role === 'user' ? 'message-bubble-user' : ''"
+                >
+                  <template v-if="item.role === 'assistant'">
+                    <div v-if="item.statusText" class="message-status">
+                      {{ item.statusText }}
+                    </div>
+                    <div v-if="item.steps && item.steps.length" class="message-steps">
+                      <div v-for="(step, i) in item.steps" :key="i">· {{ step }}</div>
+                    </div>
+                    <div v-if="item.failed" class="message-error">
+                      {{ item.errorMessage || '本次回复失败' }}
+                    </div>
+                  </template>
+                  <div class="message-content" v-html="renderMarkdown(item.content)"></div>
+                </div>
+                <ReservationFormCard
+                  v-if="item.reservationForm"
+                  :form="item.reservationForm"
+                  :submitting="submittingFormId === item.reservationForm.id"
+                  :disabled="loading"
+                  @confirm="handleConfirmForm(item)"
+                  @edit="handleEditForm(item)"
+                />
               </div>
             </div>
           </div>
@@ -89,6 +101,12 @@
         </section>
       </div>
     </el-card>
+
+    <ReservationFormEditDialog
+      v-model:visible="editDialogVisible"
+      :form="editingForm"
+      @confirm="handleEditConfirm"
+    />
   </div>
 </template>
 
@@ -97,14 +115,23 @@ import { nextTick, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Delete, Expand, Fold, Plus } from '@element-plus/icons-vue'
 
+import ReservationFormCard from '@/components/ReservationFormCard.vue'
+import ReservationFormEditDialog from '@/components/ReservationFormEditDialog.vue'
 import {
   chatStreamApi,
   deleteConversationApi,
   getConversationListApi,
   getConversationMessagesApi,
+  submitReservationFormApi,
 } from '@/api/ai'
 import { showApiError } from '@/api/request'
-import type { ConversationInfo, ConversationMessage, ToolCallDetail } from '@/api/types'
+import type {
+  ConversationInfo,
+  ConversationMessage,
+  ReservationFormEditPayload,
+  ReservationFormInfo,
+  ToolCallDetail,
+} from '@/api/types'
 import { renderMarkdown } from '@/utils/markdown'
 
 /** 页面上展示的消息，statusText/steps 只用于展示过程，不会发给后端 */
@@ -115,10 +142,12 @@ interface ChatUiMessage {
   steps?: string[]
   failed?: boolean
   errorMessage?: string
+  /** AI 生成的预约确认卡片，只有带卡片的助手消息才有 */
+  reservationForm?: ReservationFormInfo
 }
 
 const WELCOME_CONTENT =
-  '你好，我是实验室预约助手。可以问我预约规则、开放时间、安全规范，也可以说「帮我预约明天下午的实验室」，确认后我会帮你提交。'
+  '你好，我是实验室预约助手。可以问我预约规则、开放时间、安全规范；需要预约时，我会生成预约确认卡片，你可以确认或编辑后再提交。'
 
 const conversations = ref<ConversationInfo[]>([])
 const conversationLoading = ref(false)
@@ -129,6 +158,10 @@ const messages = ref<ChatUiMessage[]>([])
 const input = ref('')
 const loading = ref(false)
 const listRef = ref<HTMLElement>()
+/** 正在提交的预约卡片 ID，防止同一张卡片重复点击 */
+const submittingFormId = ref<number | null>(null)
+const editDialogVisible = ref(false)
+const editingForm = ref<ReservationFormInfo | null>(null)
 
 const scrollToBottom = (): void => {
   void nextTick(() => {
@@ -147,6 +180,21 @@ const formatToolSteps = (toolCalls: ToolCallDetail[] | null | undefined): string
   return toolCalls.map((item) => `调用：${item.label || item.name}`)
 }
 
+/** 把后端消息转成页面展示结构，历史回放和提交后追加共用 */
+const toUiMessage = (item: ConversationMessage): ChatUiMessage => ({
+  role: item.role,
+  content: item.content,
+  steps: item.role === 'assistant' ? formatToolSteps(item.tool_calls) : undefined,
+  failed: item.role === 'assistant' && item.status !== 1,
+  errorMessage:
+    item.status === 2
+      ? item.error_message || '本次回复失败'
+      : item.status === 3
+        ? '本次回复已中断'
+        : undefined,
+  reservationForm: item.reservation_form ?? undefined,
+})
+
 const loadConversations = async (): Promise<void> => {
   conversationLoading.value = true
   try {
@@ -162,18 +210,7 @@ const loadConversations = async (): Promise<void> => {
 const loadConversationMessages = async (conversationId: number): Promise<void> => {
   try {
     const rows = await getConversationMessagesApi(conversationId)
-    messages.value = rows.map((item: ConversationMessage) => ({
-      role: item.role,
-      content: item.content,
-      steps: item.role === 'assistant' ? formatToolSteps(item.tool_calls) : undefined,
-      failed: item.role === 'assistant' && item.status !== 1,
-      errorMessage:
-        item.status === 2
-          ? item.error_message || '本次回复失败'
-          : item.status === 3
-            ? '本次回复已中断'
-            : undefined,
-    }))
+    messages.value = rows.map(toUiMessage)
     scrollToBottom()
   } catch (error) {
     showApiError(error)
@@ -218,12 +255,20 @@ const handleDeleteConversation = async (item: ConversationInfo): Promise<void> =
   }
 }
 
-const handleSend = async (): Promise<void> => {
-  const text = input.value.trim()
+/** 新卡片生成后，把页面上对应的旧卡片标成已失效，与后端状态保持一致 */
+const expireLocalForm = (formId: number): void => {
+  for (const item of messages.value) {
+    if (item.reservationForm?.id === formId && item.reservationForm.status === 0) {
+      item.reservationForm = { ...item.reservationForm, status: 2 }
+    }
+  }
+}
+
+/** 发送一条消息并消费 SSE 事件，sourceFormId 用于编辑卡片后重新生成 */
+const sendMessage = async (text: string, sourceFormId?: number): Promise<void> => {
   if (!text || loading.value) return
 
   messages.value.push({ role: 'user', content: text })
-  input.value = ''
   loading.value = true
 
   // 必须用 reactive：普通对象 push 后再改字段，视图可能不更新
@@ -255,6 +300,10 @@ const handleSend = async (): Promise<void> => {
         } else if (evt.type === 'token') {
           assistant.content += evt.content || ''
           assistant.statusText = ''
+        } else if (evt.type === 'reservation_form') {
+          // 只有新卡片成功生成时旧卡片才失效，生成失败时旧卡片仍可提交
+          if (sourceFormId !== undefined) expireLocalForm(sourceFormId)
+          assistant.reservationForm = evt.form
         } else if (evt.type === 'done') {
           assistant.statusText = ''
         } else if (evt.type === 'error') {
@@ -269,6 +318,7 @@ const handleSend = async (): Promise<void> => {
         scrollToBottom()
       },
       currentConversationId.value,
+      sourceFormId,
     )
   } catch (error) {
     assistant.statusText = ''
@@ -285,6 +335,87 @@ const handleSend = async (): Promise<void> => {
     scrollToBottom()
     // 刷新会话列表，新会话出现在最前，标题与消息数同步更新
     void loadConversations()
+  }
+}
+
+const handleSend = async (): Promise<void> => {
+  const text = input.value.trim()
+  if (!text || loading.value) return
+  input.value = ''
+  await sendMessage(text)
+}
+
+const handleEditForm = (message: ChatUiMessage): void => {
+  const form = message.reservationForm
+  if (!form || loading.value || submittingFormId.value !== null) return
+  editingForm.value = form
+  editDialogVisible.value = true
+}
+
+/** 编辑弹窗确认后，把修改后的完整信息发给 AI 重新校验并生成新卡片 */
+const handleEditConfirm = (payload: ReservationFormEditPayload): void => {
+  const form = editingForm.value
+  if (!form || loading.value) return
+  const equipmentText =
+    payload.equipment_id !== null
+      ? `${payload.equipment_name}（ID：${payload.equipment_id}）`
+      : '不预约设备'
+  const content = [
+    '请按修改后的预约信息重新生成预约确认卡片：',
+    `实验室：${payload.lab_name}（ID：${payload.lab_id}）`,
+    `设备：${equipmentText}`,
+    `预约日期：${payload.date}`,
+    `预约时段：${payload.start_time}-${payload.end_time}`,
+    `备注：${payload.remark || '无'}`,
+  ].join('\n')
+  void sendMessage(content, form.id)
+}
+
+const handleConfirmForm = async (message: ChatUiMessage): Promise<void> => {
+  const form = message.reservationForm
+  if (!form || loading.value || submittingFormId.value !== null) return
+
+  const target = `${form.lab_name}${form.equipment_name ? ` · ${form.equipment_name}` : ''}`
+  try {
+    await ElMessageBox.confirm(
+      `确认提交「${target}」${form.date} ${form.start_time}-${form.end_time} 的预约？提交后等待管理员审核。`,
+      '确认提交预约',
+      {
+        type: 'warning',
+        confirmButtonText: '确认提交',
+        cancelButtonText: '再看看',
+      },
+    )
+  } catch {
+    // 用户点了取消
+    return
+  }
+
+  submittingFormId.value = form.id
+  try {
+    const result = await submitReservationFormApi(form.id, {
+      lab_id: form.lab_id,
+      equipment_id: form.equipment_id,
+      date: form.date,
+      start_time: form.start_time,
+      end_time: form.end_time,
+      remark: form.remark,
+    })
+    // 用后端返回的最新卡片替换原卡片状态，再追加确认消息
+    const cardMessage = messages.value.find((item) => item.reservationForm?.id === form.id)
+    if (cardMessage) {
+      cardMessage.reservationForm = result.form
+    }
+    for (const item of result.messages) {
+      messages.value.push(toUiMessage(item))
+    }
+    ElMessage.success('预约已提交，等待管理员审核')
+    scrollToBottom()
+    void loadConversations()
+  } catch (error) {
+    showApiError(error)
+  } finally {
+    submittingFormId.value = null
   }
 }
 
@@ -435,8 +566,26 @@ onMounted(async () => {
   justify-content: flex-end;
 }
 
-.message-bubble {
+/* 消息气泡与预约卡片纵向排列，带卡片时允许占用更宽的横向空间 */
+.message-block {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
   max-width: 70%;
+  min-width: 0;
+}
+
+.message-row-user .message-block {
+  align-items: flex-end;
+}
+
+.message-block-wide {
+  max-width: 82%;
+}
+
+.message-bubble {
+  max-width: 100%;
   padding: 10px 12px;
   border-radius: 8px;
   background-color: #ffffff;
