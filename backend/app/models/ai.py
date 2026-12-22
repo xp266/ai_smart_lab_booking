@@ -58,6 +58,58 @@ class AiMessage(Base):
     )
 
 
+class AiReservationForm(Base):
+    """AI 预约表单模型"""
+
+    __tablename__ = "ai_reservation_forms"
+    __table_args__ = {"comment": "AI 预约表单表"}
+
+    conversation_id: Mapped[int] = mapped_column(
+        ForeignKey("ai_conversations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+        comment="所属会话",
+    )
+    message_id: Mapped[int] = mapped_column(
+        ForeignKey("ai_messages.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+        comment="展示该表单的助手消息",
+    )
+    user_id: Mapped[int] = mapped_column(
+        Integer, nullable=False, index=True, comment="用户ID"
+    )
+    lab_id: Mapped[int] = mapped_column(Integer, nullable=False, comment="实验室ID")
+    lab_name: Mapped[str] = mapped_column(
+        String(50), nullable=False, comment="实验室名称快照"
+    )
+    equipment_id: Mapped[int | None] = mapped_column(
+        Integer, nullable=True, comment="设备ID，空表示只预约实验室"
+    )
+    equipment_name: Mapped[str | None] = mapped_column(
+        String(50), nullable=True, comment="设备名称快照"
+    )
+    date: Mapped[str] = mapped_column(String(20), nullable=False, comment="预约日期")
+    start_time: Mapped[str] = mapped_column(
+        String(20), nullable=False, comment="开始时间"
+    )
+    end_time: Mapped[str] = mapped_column(
+        String(20), nullable=False, comment="结束时间"
+    )
+    remark: Mapped[str | None] = mapped_column(
+        String(255), nullable=True, comment="备注"
+    )
+    status: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        comment="状态：0-待确认，1-已提交，2-已失效",
+    )
+    reservation_id: Mapped[int | None] = mapped_column(
+        Integer, nullable=True, comment="提交后生成的预约ID"
+    )
+
+
 class AiUsageLog(Base):
     """AI 用量流水模型"""
 

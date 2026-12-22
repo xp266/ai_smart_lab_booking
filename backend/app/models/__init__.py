@@ -1,4 +1,10 @@
-from app.models.ai import AiConversation, AiLlmCall, AiMessage, AiUsageLog
+from app.models.ai import (
+    AiConversation,
+    AiLlmCall,
+    AiMessage,
+    AiReservationForm,
+    AiUsageLog,
+)
 from app.models.base import Base
 from app.models.equipment import Equipment
 from app.models.lab import Lab
@@ -13,6 +19,7 @@ __all__ = [
     "Reservation",
     "AiConversation",
     "AiMessage",
+    "AiReservationForm",
     "AiUsageLog",
     "AiLlmCall",
 ]

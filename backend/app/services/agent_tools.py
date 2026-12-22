@@ -124,7 +124,7 @@ def build_tools(
             return _error("查询实验室设备失败")
 
     @tool
-    async def create_lab_reservation(
+    async def create_reservation_form(
         lab_id: Annotated[int, Field(description="实验室 ID")],
         date: Annotated[str, Field(description="预约日期，格式 YYYY-MM-DD")],
         start_time: Annotated[str, Field(description="开始时间，格式 HH:MM")],
@@ -134,7 +134,7 @@ def build_tools(
         ] = None,
         remark: Annotated[str | None, Field(description="备注，可为空")] = None,
     ) -> str:
-        """创建实验室或设备预约记录，仅在用户明确确认预约信息后才能调用"""
+        """生成预约确认卡片展示给用户确认或编辑，不会直接提交预约"""
         try:
             payload = ReservationCreateRequest(
                 lab_id=int(lab_id),
@@ -142,27 +142,37 @@ def build_tools(
                 date=date.strip(),
                 start_time=start_time.strip(),
                 end_time=end_time.strip(),
-                remark=(remark or "").strip() or None,
+                remark=((remark or "").strip()[:255] or None),
             )
             async with db_lock:
-                await reservation_service.create_reservation(db, current_user, payload)
+                lab, equipment = await reservation_service.validate_reservation(
+                    db, payload
+                )
             return json.dumps(
                 {
                     "ok": True,
-                    "message": "预约已提交，请等待管理员审核",
-                    "lab_id": payload.lab_id,
-                    "equipment_id": payload.equipment_id,
-                    "date": payload.date,
-                    "start_time": payload.start_time,
-                    "end_time": payload.end_time,
+                    "message": (
+                        "预约确认卡片已展示给用户，"
+                        "请等待用户点击确认或编辑，不要声称预约已提交"
+                    ),
+                    "form": {
+                        "lab_id": lab.id,
+                        "lab_name": lab.name,
+                        "equipment_id": equipment.id if equipment else None,
+                        "equipment_name": equipment.name if equipment else None,
+                        "date": payload.date,
+                        "start_time": payload.start_time,
+                        "end_time": payload.end_time,
+                        "remark": payload.remark,
+                    },
                 },
                 ensure_ascii=False,
             )
         except BusinessException as exc:
             return _error(exc.message)
         except Exception:
-            logger.exception("创建预约失败")
-            return _error("创建预约失败，请稍后重试")
+            logger.exception("生成预约确认卡片失败")
+            return _error("生成预约确认卡片失败，请稍后重试")
 
     @tool
     async def get_today() -> str:
@@ -173,6 +183,6 @@ def build_tools(
         search_lab_docs,
         list_open_labs,
         list_lab_equipments,
-        create_lab_reservation,
+        create_reservation_form,
         get_today,
     ]

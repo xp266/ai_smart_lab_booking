@@ -33,10 +33,10 @@ def _to_response(reservation: Reservation) -> ReservationResponse:
     return res
 
 
-async def create_reservation(
-    db: AsyncSession, current_user: User, data: ReservationCreateRequest
-) -> None:
-    """创建预约"""
+async def validate_reservation(
+    db: AsyncSession, data: ReservationCreateRequest
+) -> tuple[Lab, Equipment | None]:
+    """校验预约信息是否合法，返回实验室与设备对象，不写数据库"""
     now = datetime.now()
     current_date = now.strftime("%Y-%m-%d")
     current_time = now.strftime("%H:%M")
@@ -61,6 +61,7 @@ async def create_reservation(
     if lab.close_time and data.end_time > lab.close_time:
         raise BusinessException(message="预约时间不能晚于实验室关闭时间")
 
+    equipment: Equipment | None = None
     # equipment_id 不为空表示预约实验室设备，为空表示只预约实验室
     if data.equipment_id is not None:
         equipment = await db.get(Equipment, data.equipment_id)
@@ -88,7 +89,13 @@ async def create_reservation(
     existing = (await db.execute(select(Reservation.id).where(*conditions))).first()
     if existing is not None:
         raise BusinessException(message="该时段已预约")
+    return lab, equipment
 
+
+async def save_reservation(
+    db: AsyncSession, current_user: User, data: ReservationCreateRequest
+) -> int:
+    """写入预约记录并返回新预约 ID，调用方需先调用 validate_reservation 校验"""
     reservation = Reservation(
         user_id=current_user.id,
         lab_id=data.lab_id,
@@ -101,7 +108,24 @@ async def create_reservation(
     )
     # add() 是同步方法，不加 await
     db.add(reservation)
-    await db.commit()
+    # flush 拿到自增 ID，是否提交由调用方决定
+    await db.flush()
+    return reservation.id
+
+
+async def create_reservation(
+    db: AsyncSession,
+    current_user: User,
+    data: ReservationCreateRequest,
+    *,
+    commit: bool = True,
+) -> int:
+    """创建预约并返回新预约 ID，commit 为 False 时由调用方统一提交事务"""
+    await validate_reservation(db, data)
+    reservation_id = await save_reservation(db, current_user, data)
+    if commit:
+        await db.commit()
+    return reservation_id
 
 
 async def get_reservation_page_list(
