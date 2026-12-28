@@ -2,7 +2,7 @@ import logging
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from sqlalchemy import case, func, or_, select
@@ -19,6 +19,7 @@ from app.schemas.ai import (
     UsageLogResponse,
     UsageStatsResponse,
 )
+from app.services import models_dev_service
 from app.utils.datetime_utils import local_date_to_utc_naive, to_local_str
 
 logger = logging.getLogger(__name__)
@@ -83,31 +84,33 @@ class UsageCollector:
         self.duration_ms = max(0, int(elapsed.total_seconds() * 1000))
 
 
-def _estimate_cost(
-    input_tokens: int, output_tokens: int, cached_tokens: int
-) -> Decimal | None:
-    """按配置的每百万 token 单价估算费用，未配置单价时返回 None"""
-    input_price = settings.LLM_INPUT_PRICE
-    output_price = settings.LLM_OUTPUT_PRICE
-    cached_price = (
-        settings.LLM_CACHED_INPUT_PRICE
-        if settings.LLM_CACHED_INPUT_PRICE is not None
-        else input_price
+def _estimate_call_cost(model: str, call: LlmCallRecord) -> Decimal | None:
+    """按 models.dev 价格目录估算单次模型调用的费用（美元）"""
+    return models_dev_service.estimate_cost(
+        model,
+        input_tokens=call.input_tokens,
+        output_tokens=call.output_tokens,
+        cached_tokens=call.cached_tokens,
+        reasoning_tokens=call.reasoning_tokens,
+        base_url=settings.LLM_BASE_URL,
     )
-    if input_price == 0 and output_price == 0:
+
+
+def _estimate_cost(collector: UsageCollector) -> Decimal | None:
+    """逐个模型调用按 models.dev 单价估算本轮费用，未匹配到单价时返回 None"""
+    total = Decimal(0)
+    priced = False
+    for call in collector.llm_calls:
+        cost = _estimate_call_cost(call.model, call)
+        # 接口返回的模型名可能与配置不一致，匹配不到时退回配置的模型名
+        if cost is None and call.model != collector.model:
+            cost = _estimate_call_cost(collector.model, call)
+        if cost is not None:
+            total += cost
+            priced = True
+    if not priced:
         return None
-    uncached_input = max(0, input_tokens - cached_tokens)
-    cost = (
-        uncached_input * input_price
-        + cached_tokens * cached_price
-        + output_tokens * output_price
-    ) / 1_000_000
-    return Decimal(str(round(cost, 6)))
-
-
-def _has_cost_config() -> bool:
-    """是否配置了计费单价"""
-    return settings.LLM_INPUT_PRICE > 0 or settings.LLM_OUTPUT_PRICE > 0
+    return total.quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP)
 
 
 def _sum_tokens(collector: UsageCollector) -> tuple[int, int, int, int, int]:
@@ -150,7 +153,7 @@ async def save_usage_log(db: AsyncSession, collector: UsageCollector) -> AiUsage
         kb_search_count=collector.kb_search_count,
         first_token_ms=collector.first_token_ms,
         duration_ms=collector.duration_ms,
-        estimated_cost=_estimate_cost(input_tokens, output_tokens, cached_tokens),
+        estimated_cost=_estimate_cost(collector),
         create_time=collector.started_at,
         update_time=utc_now(),
     )
@@ -379,7 +382,6 @@ async def get_usage_stats(
         ),
         kb_search_count=kb_search_count,
         estimated_cost=round(float(cost_sum), 6) if cost_count else None,
-        has_cost_config=_has_cost_config(),
     )
 
 

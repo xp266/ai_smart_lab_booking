@@ -175,4 +175,3 @@ class UsageStatsResponse(BaseModel):
     model_cache_hit_rate: float = 0
     kb_search_count: int = 0
     estimated_cost: float | None = None
-    has_cost_config: bool = False

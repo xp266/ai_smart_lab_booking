@@ -383,7 +383,6 @@ export interface UsageStats {
   model_cache_hit_rate: number
   kb_search_count: number
   estimated_cost: number | null
-  has_cost_config: boolean
 }
 
 /** 用量流水查询参数，对应后端 /api/ai/usage/list 的 query */

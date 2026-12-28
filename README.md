@@ -107,7 +107,7 @@ AI 流式接口返回 `text/event-stream`，每帧格式为 `data: {json}\n\n`�
 | 方法 | 路径                                       | 说明                                                                                                       |
 | ---- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
 | GET  | `/api/ai/usage/list?page=1&page_size=10` | 分页查询，支持 `start_date` / `end_date` / `user_key_words` / `status` / `cache_hit` / `model` |
-| GET  | `/api/ai/usage/stats`                    | 聚合统计：请求数、token、模型缓存命中率、预估费用                                                          |
+| GET  | `/api/ai/usage/stats`                    | 聚合统计：请求数、token、模型缓存命中率、预估费用（按 models.dev 单价估算，美元）                                          |
 | GET  | `/api/ai/usage/models`                   | 流水里出现过的模型名称，用于筛选项                                                                         |
 | GET  | `/api/ai/usage/{log_id}`                 | 单条详情：问答快照、工具调用明细、每次模型调用明细                                                         |
 
@@ -173,6 +173,7 @@ ai_smart_lab_booking/
 │   │   │   ├── file_service.py       # 文件保存逻辑
 │   │   │   ├── kb_service.py         # RAG 知识库：加载模型、向量索引自动重建、语义检索
 │   │   │   ├── lab_service.py        # 实验室业务逻辑
+│   │   │   ├── models_dev_service.py # models.dev 价格目录拉取缓存、供应商匹配与费用估算
 │   │   │   ├── reservation_form_service.py # 预约卡片提交：校验状态、创建预约、追加确认消息
 │   │   │   ├── reservation_service.py # 预约校验、写入、业务逻辑与过期扫描任务
 │   │   │   └── user_service.py       # 用户业务逻辑
@@ -185,7 +186,8 @@ ai_smart_lab_booking/
 │   │   └── main.py                   # 应用入口，注册路由、CORS、异常处理器
 │   ├── data/
 │   │   ├── chroma/                   # Chroma 向量索引持久化目录（自动生成，已 gitignore）
-│   │   └── kb/                       # 实验室知识库 markdown 文档
+│   │   ├── kb/                       # 实验室知识库 markdown 文档
+│   │   └── models_dev.json           # models.dev 价格目录缓存（自动生成，已 gitignore）
 │   ├── models/                       # 本地向量模型目录（可选，已 gitignore）
 │   ├── alembic.ini                   # Alembic 主配置
 │   ├── pyproject.toml                # Ruff 格式化与检查配置
@@ -275,6 +277,8 @@ uvicorn app.main:app --reload --port 7999
 ```
 
 首次启动会自动下载中文向量模型 `BAAI/bge-small-zh-v1.5`（约 90MB），并把 `backend/data/kb/` 下的 markdown 文档导入 `backend/data/chroma/`。可手动把模型放到 `backend/models/bge-small-zh-v1.5`，并在 `.env` 中设置 `KB_MODEL_PATH=./models/bge-small-zh-v1.5`。
+
+AI 用量费用通过 models.dev 价格目录自动估算，无需配置单价：启动时先读取本地缓存 `backend/data/models_dev.json`，随后在后台定时从 models.dev 刷新目录。
 
 ### 2. 前端
 

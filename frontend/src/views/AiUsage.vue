@@ -106,9 +106,9 @@
             <div class="sub-text">工具 {{ row.tool_call_count }} 次</div>
           </template>
         </el-table-column>
-        <el-table-column label="预估费用" width="100">
+        <el-table-column label="预估费用" width="120">
           <template #default="{ row }">
-            {{ row.estimated_cost === null ? '-' : `¥${row.estimated_cost.toFixed(4)}` }}
+            {{ formatCost(row.estimated_cost) }}
           </template>
         </el-table-column>
         <el-table-column label="操作" width="90" fixed="right">
@@ -174,7 +174,7 @@
             {{ formatMs(detail.duration_ms) }}
           </el-descriptions-item>
           <el-descriptions-item label="预估费用">
-            {{ detail.estimated_cost === null ? '-' : `¥${detail.estimated_cost.toFixed(4)}` }}
+            {{ formatCost(detail.estimated_cost) }}
           </el-descriptions-item>
         </el-descriptions>
 
@@ -260,6 +260,11 @@ const formatMs = (value: number | null | undefined): string => {
   return value >= 1000 ? `${(value / 1000).toFixed(2)}s` : `${value}ms`
 }
 
+const formatCost = (value: number | null | undefined): string => {
+  if (value === null || value === undefined) return '-'
+  return `$${value.toFixed(6).replace(/\.?0+$/, '')}`
+}
+
 const loading = ref(false)
 const tableData = ref<AiUsageLogInfo[]>([])
 const total = ref(0)
@@ -307,12 +312,12 @@ const statCards = computed(() => {
     },
     {
       label: '预估费用',
-      value: data
+      value: data ? formatCost(data.estimated_cost) : '-',
+      desc: data
         ? data.estimated_cost === null
-          ? '-'
-          : `¥${data.estimated_cost.toFixed(4)}`
-        : '-',
-      desc: data ? (data.has_cost_config ? '按配置单价估算' : '未配置单价') : '',
+          ? '未匹配到模型单价'
+          : '按 models.dev 单价估算'
+        : '',
     },
   ]
 })
