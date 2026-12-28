@@ -1,58 +1,147 @@
 /* 登录 / 注册页共用样式
-   由 Login.vue、Register.vue 通过 import 引入（全局生效，类名以 auth- 前缀避免冲突） */
-
-.auth-page {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 100vh;
-  padding: 24px;
-  box-sizing: border-box;
-  background-color: #f5f7fa;
-}
+   由 AuthLayout.vue 引入（全局生效，类名以 auth- 前缀避免冲突） */
 
 .auth-card {
+  position: relative;
   width: 420px;
   max-width: 100%;
-  padding: 40px 36px 28px;
+  padding: 36px 36px 26px;
   box-sizing: border-box;
-  background-color: #ffffff;
-  border-radius: 8px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
+  background-color: rgba(255, 255, 255, 0.96);
+  border: 1px solid rgba(226, 235, 247, 0.9);
+  border-radius: 16px;
+  box-shadow:
+    0 24px 56px rgba(31, 65, 118, 0.12),
+    0 4px 14px rgba(31, 65, 118, 0.06);
+}
+
+.auth-brand {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 14px;
+}
+
+.auth-logo {
+  display: block;
+  width: 46px;
+  height: 46px;
+  object-fit: contain;
+  border-radius: 12px;
 }
 
 .auth-title {
   margin: 0;
-  font-size: 28px;
+  font-size: 24px;
   font-weight: 700;
+  letter-spacing: 0.5px;
   text-align: center;
-  color: #303133;
+  color: #1f2d3d;
 }
 
 .auth-subtitle {
-  margin: 10px 0 32px;
-  font-size: 14px;
+  margin: 8px 0 26px;
+  font-size: 13px;
   text-align: center;
-  color: #909399;
+  color: #8c97a8;
+}
+
+.auth-card .el-form-item {
+  margin-bottom: 20px;
+}
+
+.auth-card .el-form-item:last-of-type {
+  margin-bottom: 10px;
+}
+
+.auth-card .el-input__wrapper {
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px #e2e9f3 inset;
+  transition: box-shadow 0.2s ease;
+}
+
+.auth-card .el-input__wrapper:hover {
+  box-shadow: 0 0 0 1px #c9d7ea inset;
+}
+
+.auth-card .el-input__wrapper.is-focus {
+  box-shadow:
+    0 0 0 1px #409eff inset,
+    0 0 0 3px rgba(64, 158, 255, 0.12);
 }
 
 .auth-submit {
   width: 100%;
+  height: 42px;
+  margin-top: 4px;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 2px;
 }
 
 .auth-footer {
-  font-size: 14px;
-  text-align: right;
-  color: #909399;
+  font-size: 13px;
+  text-align: center;
+  color: #8c97a8;
 }
 
 .auth-link {
-  color: #409eff;
+  margin-left: 4px;
+  color: #2f7df6;
+  font-weight: 500;
   text-decoration: none;
+  transition: color 0.2s ease;
 }
 
 .auth-link:hover {
+  color: #1f6ae0;
   text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* 登录 / 注册切换时卡片先收拢再伸展，配合伸缩比例形成自然的过渡 */
+.auth-switch-enter-active,
+.auth-switch-leave-active {
+  transition-property: opacity, transform;
+  will-change: opacity, transform;
+}
+
+.auth-switch-leave-active {
+  transition-duration: 0.16s;
+  transition-timing-function: ease-in;
+}
+
+.auth-switch-enter-active {
+  transition-duration: 0.34s;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.auth-switch-enter-from,
+.auth-switch-leave-to {
+  opacity: 0;
+  transform: scale(0.9, 0.82);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-switch-enter-active,
+  .auth-switch-leave-active {
+    transition: none;
+  }
+}
+
+@media (max-width: 520px) {
+  .auth-card {
+    padding: 28px 22px 20px;
+    border-radius: 14px;
+  }
+
+  .auth-title {
+    font-size: 22px;
+  }
+
+  .auth-subtitle {
+    margin-bottom: 22px;
+  }
 }
 
 /* 去除浏览器自动填充带来的淡蓝色背景
