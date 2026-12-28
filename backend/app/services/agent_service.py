@@ -5,8 +5,11 @@ import time
 from collections.abc import AsyncIterator, Callable
 from typing import Any
 
+import openai
+from langchain_core.callbacks import adispatch_custom_event
 from langchain_core.messages import (
     AIMessage,
+    AIMessageChunk,
     HumanMessage,
     SystemMessage,
     ToolMessage,
@@ -36,6 +39,12 @@ logger = logging.getLogger(__name__)
 # 单次图执行的最大步数，agent 与 tools 每执行一次各算一步，防止无限循环
 RECURSION_LIMIT = 10
 
+# 大模型调用失败后的最大尝试次数（含首次）与退避基数（秒）
+LLM_MAX_ATTEMPTS = 3
+LLM_RETRY_BASE_DELAY = 1.0
+# 这些 HTTP 状态码属于瞬时错误，可以重试
+RETRYABLE_STATUS_CODES = {408, 409, 429}
+
 # 工具英文名对应给前端展示的中文过程文案
 TOOL_LABELS = {
     "search_lab_docs": "检索实验室知识库",
@@ -54,7 +63,8 @@ SYSTEM_PROMPT = """你是智能实验室预约系统的 Agent，回答要简洁�
    安全规范、设备使用、常见问题等说明
 2. list_open_labs：查询当前开放中的实验室，可按名称或位置关键字筛选
 3. list_lab_equipments：查询某个实验室下的设备列表（status：0-维修，1-正常）
-4. create_reservation_form：生成预约确认卡片展示给用户确认或编辑，不会直接提交预约
+4. create_reservation_form：生成预约确认卡片展示给用户确认或编辑，不会直接提交预约；
+   remark（备注/预约理由）为必填
 5. get_today：获取服务器当前日期，用于换算今天、明天、后天等相对日期
 
 ## 必须遵守
@@ -64,7 +74,11 @@ SYSTEM_PROMPT = """你是智能实验室预约系统的 Agent，回答要简洁�
 不要编造资料里没有的内容；如果资料里没有相关内容，如实告知并建议联系管理员。
 用户询问当前开放中的实验室，或某实验室的位置、容量、实时开放时间时，
 调用 list_open_labs 查询实时数据。
-用户提出预约需求并给出实验室、日期、时段后，调用 create_reservation_form 生成确认卡片，
+用户提出预约需求时，如果用户还没有说明预约理由（备注），必须先询问用户预约的理由或用途，
+等用户明确回答理由后，再调用 create_reservation_form 生成确认卡片；
+绝对不能自行编造、猜测或留空备注。
+用户提出预约需求并给出实验室、日期、时段和预约理由后，
+调用 create_reservation_form 生成确认卡片，
 不需要再向用户复述并等待文字确认，卡片上会展示完整信息供用户确认或编辑。
 缺少 lab_id 时先调用 list_open_labs 查询；
 缺少 equipment_id 时先调用 list_lab_equipments 查询；不要编造不存在的 ID。
@@ -73,7 +87,8 @@ SYSTEM_PROMPT = """你是智能实验室预约系统的 Agent，回答要简洁�
 调用 create_reservation_form 后，只需简短提示用户在卡片上确认或编辑，
 不要声称预约已提交，也不要在回复中重复罗列卡片里的全部信息。
 用户要求修改已有卡片时，根据历史记录中的预约确认卡片或用户给出的新信息，
-重新调用 create_reservation_form 生成新卡片，同样不要直接提交预约。
+重新调用 create_reservation_form 生成新卡片，同样不要直接提交预约；
+如果原卡片没有备注，先询问用户预约理由再重新生成卡片。
 用户确认卡片后，系统会直接把预约提交并通知你结果。
 提交预约后状态为待审核，必须管理员审核通过后才能使用。
 如果工具返回错误，请如实告知用户原因。
@@ -81,20 +96,111 @@ SYSTEM_PROMPT = """你是智能实验室预约系统的 Agent，回答要简洁�
 """
 
 
+def _reasoning_value_text(value: Any) -> str:
+    """把各种思考内容结构统一转成纯文本"""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        parts = []
+        for key in ("text", "reasoning", "thinking", "content", "summary"):
+            if key in value:
+                parts.append(_reasoning_value_text(value[key]))
+        return "".join(parts)
+    if isinstance(value, list):
+        return "".join(_reasoning_value_text(item) for item in value)
+    return ""
+
+
+def _extract_raw_reasoning(chunk: Any) -> str:
+    """从 OpenAI 兼容接口的原始流式 chunk 中提取思考内容
+
+    ChatOpenAI 默认不会保留第三方接口扩展的 reasoning_content/thinking 字段，
+    这里在转换 chunk 时单独取出，再写入 additional_kwargs 供前端展示。
+    """
+    if not isinstance(chunk, dict):
+        return ""
+    choices = chunk.get("choices") or []
+    if not choices or not isinstance(choices[0], dict):
+        return ""
+    delta = choices[0].get("delta") or {}
+    if not isinstance(delta, dict):
+        return ""
+    for key in ("reasoning_content", "reasoning", "thinking", "reasoning_details"):
+        text = _reasoning_value_text(delta.get(key))
+        if text:
+            return text
+    return ""
+
+
+class ReasoningChatOpenAI(ChatOpenAI):
+    """兼容第三方接口在流式 delta 中返回思考内容的 ChatOpenAI"""
+
+    def _convert_chunk_to_generation_chunk(
+        self,
+        chunk: dict,
+        default_chunk_class: type,
+        base_generation_info: dict | None,
+    ):
+        generation_chunk = super()._convert_chunk_to_generation_chunk(
+            chunk, default_chunk_class, base_generation_info
+        )
+        if generation_chunk is None:
+            return None
+        reasoning = _extract_raw_reasoning(chunk)
+        if reasoning and isinstance(generation_chunk.message, AIMessageChunk):
+            generation_chunk.message.additional_kwargs["reasoning_content"] = reasoning
+        return generation_chunk
+
+
+def _chunk_reasoning(chunk: Any) -> str:
+    """从 LangChain 流式 chunk 中提取思考文本"""
+    if chunk is None:
+        return ""
+    extra = getattr(chunk, "additional_kwargs", None)
+    if isinstance(extra, dict):
+        for key in ("reasoning_content", "reasoning", "thinking"):
+            text = _reasoning_value_text(extra.get(key))
+            if text:
+                return text
+    content = getattr(chunk, "content", None)
+    if isinstance(content, list):
+        parts = []
+        for part in content:
+            if not isinstance(part, dict):
+                continue
+            block_type = str(part.get("type") or "").lower()
+            if block_type in ("reasoning", "thinking", "reasoning_content"):
+                parts.append(_reasoning_value_text(part))
+        return "".join(parts)
+    return ""
+
+
+def _is_retryable_llm_error(exc: Exception) -> bool:
+    """判断大模型调用异常是否属于可重试的瞬时错误"""
+    if isinstance(exc, (openai.APIConnectionError, openai.RateLimitError)):
+        return True
+    if isinstance(exc, openai.APIStatusError):
+        return exc.status_code in RETRYABLE_STATUS_CODES or exc.status_code >= 500
+    return isinstance(exc, (asyncio.TimeoutError, TimeoutError, ConnectionError))
+
+
 def build_agent(
     db: AsyncSession,
     current_user: User,
     kb_observer: Callable[[str, kb_service.SearchResult], None] | None = None,
+    *,
+    stream_counter: Callable[[], int] | None = None,
 ):
     """构建 LangGraph Agent，工具按请求注入 db 和当前用户"""
     tools = agent_tools.build_tools(db, current_user, kb_observer=kb_observer)
-    llm = ChatOpenAI(
+    llm = ReasoningChatOpenAI(
         api_key=settings.LLM_API_KEY,
         base_url=settings.LLM_BASE_URL,
         model=settings.LLM_MODEL,
         temperature=0,
         # 单次模型调用超时 55 秒，前端总超时 90 秒
         timeout=55,
+        # 关闭 SDK 自带重试，改由 agent_node 控制并在重试时通知前端
         max_retries=0,
         # 打开流式，astream_events 才能收到逐字 token
         streaming=True,
@@ -103,9 +209,45 @@ def build_agent(
     ).bind_tools(tools)
 
     async def agent_node(state: MessagesState):
-        """调用大模型，返回模型消息"""
-        response = await llm.ainvoke(state["messages"])
-        return {"messages": [response]}
+        """调用大模型，瞬时失败时按退避策略自动重试"""
+        attempt = 0
+        while True:
+            attempt += 1
+            marker = stream_counter() if stream_counter is not None else 0
+            try:
+                response = await llm.ainvoke(state["messages"])
+                return {"messages": [response]}
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                streamed = stream_counter is not None and stream_counter() > marker
+                # 已经向前端输出过内容时不能再重试，否则思考或回答会重复出现
+                if (
+                    attempt >= LLM_MAX_ATTEMPTS
+                    or streamed
+                    or not _is_retryable_llm_error(exc)
+                ):
+                    raise
+                delay = LLM_RETRY_BASE_DELAY * attempt
+                logger.warning(
+                    "大模型调用失败，%.1f 秒后进行第 %s/%s 次重试：%s",
+                    delay,
+                    attempt,
+                    LLM_MAX_ATTEMPTS - 1,
+                    exc,
+                )
+                try:
+                    await adispatch_custom_event(
+                        "llm_retry",
+                        {
+                            "retry_no": attempt,
+                            "retry_total": LLM_MAX_ATTEMPTS - 1,
+                            "wait_seconds": delay,
+                        },
+                    )
+                except Exception:
+                    logger.debug("发送模型重试事件失败", exc_info=True)
+                await asyncio.sleep(delay)
 
     graph = StateGraph(MessagesState)
     # 调用大模型的节点
@@ -132,6 +274,9 @@ def _chunk_text(chunk: Any) -> str:
         parts = []
         for part in content:
             if isinstance(part, dict):
+                block_type = str(part.get("type") or "").lower()
+                if block_type in ("reasoning", "thinking", "reasoning_content"):
+                    continue
                 parts.append(str(part.get("text") or ""))
             elif isinstance(part, str):
                 parts.append(part)
@@ -139,24 +284,24 @@ def _chunk_text(chunk: Any) -> str:
     return str(content) if content is not None else ""
 
 
-def _tool_output_preview(output: Any, limit: int = 200) -> str:
-    """把工具结果截成短预览，避免整段 JSON 刷到前端过程区"""
-    if isinstance(output, ToolMessage):
-        output = output.content
-    text = output if isinstance(output, str) else str(output)
-    return text if len(text) <= limit else text[:limit] + "…"
-
-
-def _tool_input_preview(tool_input: Any, limit: int = 200) -> str:
-    """把工具入参整理成短文本，写入用量流水便于排查"""
-    if isinstance(tool_input, str):
-        text = tool_input
+def _format_tool_value(value: Any, limit: int = 8000) -> str:
+    """把工具入参/结果整理成完整文本，只在超长时兜底截断"""
+    if isinstance(value, ToolMessage):
+        value = value.content
+    if isinstance(value, str):
+        text = value
     else:
         try:
-            text = json.dumps(tool_input, ensure_ascii=False)
+            text = json.dumps(value, ensure_ascii=False, default=str)
         except (TypeError, ValueError):
-            text = str(tool_input)
+            text = str(value)
     return text if len(text) <= limit else text[:limit] + "…"
+
+
+def _is_agent_node_event(event: dict[str, Any]) -> bool:
+    """判断事件是否来自 agent 节点（忽略工具内部等非对话节点）"""
+    meta = event.get("metadata") or {}
+    return meta.get("langgraph_node") in (None, "agent")
 
 
 def _extract_usage(output: Any) -> tuple[int, int, int, int, int]:
@@ -277,10 +422,15 @@ async def _finalize_stream(
     assistant_content: str,
     assistant_status: int,
     error_message: str | None,
+    thinking: str = "",
+    timeline: list[dict[str, Any]] | None = None,
     pending_form: dict[str, Any] | None = None,
     source_form_id: int | None = None,
-) -> ReservationFormResponse | None:
-    """保存助手消息、预约表单与用量流水，使用独立会话避免与工具事务互相影响"""
+) -> tuple[ReservationFormResponse | None, int | None]:
+    """保存助手消息、预约表单与用量流水，使用独立会话避免与工具事务互相影响
+
+    返回预约表单响应与助手消息 ID，便于失败时前端携带原消息 ID 重试。
+    """
     async with AsyncSessionLocal() as session:
         try:
             message = await ai_chat_service.save_assistant_message(
@@ -290,6 +440,8 @@ async def _finalize_stream(
                 assistant_status,
                 error_message=error_message,
                 tool_calls=collector.tool_calls or None,
+                thinking=thinking,
+                timeline=timeline,
             )
             form: AiReservationForm | None = None
             if pending_form is not None:
@@ -312,7 +464,8 @@ async def _finalize_stream(
             return (
                 ReservationFormResponse.model_validate(form)
                 if form is not None
-                else None
+                else None,
+                message.id,
             )
         except Exception:
             await session.rollback()
@@ -326,6 +479,8 @@ async def _finalize_stream(
                     assistant_status,
                     error_message=error_message,
                     tool_calls=collector.tool_calls or None,
+                    thinking=thinking,
+                    timeline=timeline,
                 )
                 form = None
                 if pending_form is not None:
@@ -345,11 +500,12 @@ async def _finalize_stream(
                 await session.commit()
                 if form is not None:
                     await session.refresh(form)
-                    return ReservationFormResponse.model_validate(form)
+                    return ReservationFormResponse.model_validate(form), message.id
+                return None, message.id
             except Exception:
                 await session.rollback()
                 logger.exception("保存 AI 助手消息失败")
-            return None
+            return None, None
 
 
 async def _run_agent_stream(
@@ -365,35 +521,82 @@ async def _run_agent_stream(
     conversation: AiConversation | None = None
     collector: ai_usage_service.UsageCollector | None = None
     answer_parts: list[str] = []
+    # 思考与工具按真实发生顺序排列的时间线：
+    # 每次模型调用的一段思考是一个 thinking 块，每次工具调用是一个 tool 块
+    timeline: list[dict[str, Any]] = []
     persisted = False
     sent_token = False
+    saved_message_id: int | None = None
+    # 本次请求已推送给前端的思考/文本 chunk 数，用来判断失败后能否安全重试
+    stream_event_count = 0
     pending_tools: dict[Any, dict[str, Any]] = {}
     tool_call_indexes: dict[Any, int] = {}
+    tool_timeline_indexes: dict[Any, int] = {}
     pending_llm: dict[Any, float] = {}
+    llm_stream_reasoning: dict[Any, int] = {}
+    # 当前可继续追加思考内容的块（只允许同一模型调用连续追加，遇工具/正文即断开）
+    open_thinking_index: int | None = None
+    open_thinking_run: Any = None
     # 每次知识库检索一个待匹配槽位，按工具调用结束顺序一一对应
     kb_pending: list[dict[str, Any]] = []
     # 本轮工具生成的预约表单，结束时随助手消息一起落库
     pending_form: dict[str, Any] | None = None
 
+    def append_thinking(run_id: Any, text: str) -> int:
+        """把思考文本写入当前思考块；若上次输出不是同一模型思考则新建一个思考块"""
+        nonlocal open_thinking_index, open_thinking_run
+        if (
+            open_thinking_index is not None
+            and open_thinking_run == run_id
+            and open_thinking_index == len(timeline) - 1
+            and timeline[open_thinking_index].get("type") == "thinking"
+        ):
+            block = timeline[open_thinking_index]
+            block["content"] = block.get("content", "") + text
+            return open_thinking_index
+        timeline.append({"type": "thinking", "content": text})
+        open_thinking_index = len(timeline) - 1
+        open_thinking_run = run_id
+        return open_thinking_index
+
+    def break_thinking_block() -> None:
+        """工具开始或正式回答开始时切断当前思考块，后续思考另起新块排在它们后面"""
+        nonlocal open_thinking_index, open_thinking_run
+        open_thinking_index = None
+        open_thinking_run = None
+
     async def persist(status: int, error_message: str | None) -> None:
         """落库助手消息与流水，成功/失败/中断都只执行一次"""
-        nonlocal persisted
+        nonlocal persisted, saved_message_id
         if persisted or collector is None or conversation is None:
             return
         persisted = True
         collector.answer = "".join(answer_parts)
         collector.finish(status, error_message)
-        form = await _finalize_stream(
+        thinking_text = "\n\n".join(
+            block["content"]
+            for block in timeline
+            if block.get("type") == "thinking" and block.get("content")
+        )
+        form, saved_message_id = await _finalize_stream(
             collector,
             conversation_id=conversation.id,
             assistant_content="".join(answer_parts),
             assistant_status=status,
             error_message=error_message,
+            thinking=thinking_text,
+            timeline=timeline or None,
             pending_form=pending_form,
             source_form_id=data.source_form_id,
         )
         if form is not None:
             yield {"type": "reservation_form", "form": form.model_dump()}
+
+    def with_message_id(payload: dict) -> dict:
+        """给结束事件附带已保存的助手消息 ID，供前端失败重试使用"""
+        if saved_message_id is not None:
+            payload["message_id"] = saved_message_id
+        return payload
 
     def on_kb_search(query: str, result: kb_service.SearchResult) -> None:
         """知识库检索回调，累计检索次数并记录命中的文档名"""
@@ -407,7 +610,23 @@ async def _run_agent_stream(
         conversation = await ai_chat_service.get_or_create_conversation(
             db, current_user.id, data
         )
-        await ai_chat_service.save_user_message(db, conversation, data.content)
+        # 重试失败回复时不再重复保存用户消息，并清掉上一次失败/中断的助手消息
+        is_retry = bool(data.retry and data.conversation_id is not None)
+        if is_retry:
+            await ai_chat_service.remove_failed_assistant_message(
+                db, conversation.id, data.retry_message_id
+            )
+            # 缺少同内容的末尾用户消息时（如请求根本未到达服务端）仍要补存
+            last_message = await ai_chat_service.get_last_message(db, conversation.id)
+            has_pending_user_message = (
+                last_message is not None
+                and last_message.role == "user"
+                and last_message.content == data.content
+            )
+            if not has_pending_user_message:
+                await ai_chat_service.save_user_message(db, conversation, data.content)
+        else:
+            await ai_chat_service.save_user_message(db, conversation, data.content)
         await db.commit()
 
         collector = ai_usage_service.UsageCollector(
@@ -432,7 +651,12 @@ async def _run_agent_stream(
             [row.id for row in history_rows if row.role == "assistant"],
         )
         history = _history_to_messages(history_rows, forms_by_message)
-        agent = build_agent(db, current_user, kb_observer=on_kb_search)
+        agent = build_agent(
+            db,
+            current_user,
+            kb_observer=on_kb_search,
+            stream_counter=lambda: stream_event_count,
+        )
         inputs = {"messages": [SystemMessage(content=SYSTEM_PROMPT), *history]}
 
         yield {"type": "status", "message": "正在思考…"}
@@ -446,14 +670,26 @@ async def _run_agent_stream(
             run_id = event.get("run_id")
             if kind == "on_chat_model_start":
                 pending_llm[run_id] = time.perf_counter()
+                llm_stream_reasoning[run_id] = 0
             elif kind == "on_chat_model_end":
                 started = pending_llm.pop(run_id, None)
+                streamed_reasoning = llm_stream_reasoning.pop(run_id, 0)
                 latency_ms = (
                     max(0, int((time.perf_counter() - started) * 1000))
                     if started is not None
                     else 0
                 )
                 output = (event.get("data") or {}).get("output")
+                # 兜底：个别接口只在最终聚合消息里带思考内容，流式未收到时再补发
+                if streamed_reasoning == 0 and _is_agent_node_event(event):
+                    model_reasoning = _chunk_reasoning(output)
+                    if model_reasoning:
+                        block_index = append_thinking(run_id, model_reasoning)
+                        yield {
+                            "type": "thinking",
+                            "block": block_index,
+                            "content": model_reasoning,
+                        }
                 input_tokens, output_tokens, reasoning_tokens, cached_tokens, total = (
                     _extract_usage(output)
                 )
@@ -471,22 +707,43 @@ async def _run_agent_stream(
                         finish_reason=response_meta.get("finish_reason"),
                     )
                 )
+            elif kind == "on_custom_event" and event.get("name") == "llm_retry":
+                info = event.get("data") or {}
+                retry_no = int(info.get("retry_no") or 1)
+                retry_total = int(info.get("retry_total") or 0)
+                yield {
+                    "type": "status",
+                    "message": (
+                        f"模型响应异常，正在进行第 {retry_no} 次重试"
+                        f"（共 {retry_total} 次）…"
+                    ),
+                }
             elif kind == "on_tool_start":
+                break_thinking_block()
                 name = event.get("name") or ""
                 label = TOOL_LABELS.get(name, name)
                 tool_input = (event.get("data") or {}).get("input")
+                arguments = _format_tool_value(tool_input)
                 tool_call = {
                     "name": name,
                     "label": label,
-                    "arguments": _tool_input_preview(tool_input),
+                    "arguments": arguments,
                     "preview": "",
                     "duration_ms": None,
                     "sources": [],
                 }
                 collector.tool_calls.append(tool_call)
                 tool_call_indexes[run_id] = len(collector.tool_calls) - 1
+                timeline.append({"type": "tool", **tool_call})
+                tool_timeline_indexes[run_id] = len(timeline) - 1
                 pending_tools[run_id] = {"started": time.perf_counter(), "name": name}
-                yield {"type": "tool_start", "name": name, "label": label}
+                yield {
+                    "type": "tool_start",
+                    "block": tool_timeline_indexes[run_id],
+                    "name": name,
+                    "label": label,
+                    "arguments": arguments,
+                }
             elif kind == "on_tool_end":
                 name = event.get("name") or ""
                 label = TOOL_LABELS.get(name, name)
@@ -498,7 +755,8 @@ async def _run_agent_stream(
                     else None
                 )
                 output = (event.get("data") or {}).get("output")
-                preview = _tool_output_preview(output)
+                preview = _format_tool_value(output)
+                sources: list[str] = []
                 index = tool_call_indexes.pop(run_id, None)
                 if index is not None:
                     tool_call = collector.tool_calls[index]
@@ -508,23 +766,56 @@ async def _run_agent_stream(
                         # 把本次知识库检索命中的文档名挂到对应工具调用上
                         item = kb_pending.pop(0)
                         tool_call["sources"] = item["sources"]
+                        sources = list(item["sources"])
+                block_index = tool_timeline_indexes.pop(run_id, None)
+                if block_index is not None and block_index < len(timeline):
+                    block = timeline[block_index]
+                    block["preview"] = preview
+                    block["duration_ms"] = duration_ms
+                    if sources:
+                        block["sources"] = sources
                 if name == "create_reservation_form":
                     form_payload = _parse_form_payload(output)
                     if form_payload is not None:
                         pending_form = form_payload
-                yield {
+                tool_end_payload: dict[str, Any] = {
                     "type": "tool_end",
                     "name": name,
                     "label": label,
                     "preview": preview,
+                    "duration_ms": duration_ms,
+                    "sources": sources,
                 }
+                if block_index is not None:
+                    tool_end_payload["block"] = block_index
+                yield tool_end_payload
             elif kind == "on_chat_model_stream":
                 # 只收 agent 节点吐出的字，其它内部事件忽略
-                meta = event.get("metadata") or {}
-                if meta.get("langgraph_node") not in (None, "agent"):
+                if not _is_agent_node_event(event):
                     continue
-                text = _chunk_text((event.get("data") or {}).get("chunk"))
+                chunk = (event.get("data") or {}).get("chunk")
+                # 思考/推理内容单独推送，前端折叠展示，不混入正式回答
+                reasoning = _chunk_reasoning(chunk)
+                if reasoning:
+                    stream_event_count += 1
+                    block_index = append_thinking(run_id, reasoning)
+                    llm_stream_reasoning[run_id] = llm_stream_reasoning.get(
+                        run_id, 0
+                    ) + len(reasoning)
+                    yield {
+                        "type": "thinking",
+                        "block": block_index,
+                        "content": reasoning,
+                    }
+                text = _chunk_text(chunk)
                 if text:
+                    # 工具调用后的模型调用常以空行开头，过滤掉回答开头的纯空白
+                    if not sent_token:
+                        text = text.lstrip()
+                        if not text:
+                            continue
+                    break_thinking_block()
+                    stream_event_count += 1
                     sent_token = True
                     collector.mark_first_token()
                     answer_parts.append(text)
@@ -533,28 +824,28 @@ async def _run_agent_stream(
         if not sent_token:
             async for event in persist(2, "大模型没有返回内容"):
                 yield event
-            yield {"type": "error", "message": "大模型没有返回内容"}
+            yield with_message_id({"type": "error", "message": "大模型没有返回内容"})
             return
         # 正常结束：先把助手消息、预约卡片和用量流水落库，再通知前端完成
         async for event in persist(1, None):
             yield event
-        yield {"type": "done"}
+        yield with_message_id({"type": "done"})
     except BusinessException as exc:
         async for event in persist(2, exc.message):
             yield event
-        yield {"type": "error", "message": exc.message}
+        yield with_message_id({"type": "error", "message": exc.message})
     except GraphRecursionError:
         logger.exception("Agent 工具调用次数超过上限")
         message = "工具调用次数过多，请换个问法重试"
         async for event in persist(2, message):
             yield event
-        yield {"type": "error", "message": message}
+        yield with_message_id({"type": "error", "message": message})
     except Exception:
         logger.exception("大模型调用失败")
         message = "大模型调用失败，请稍后重试"
         async for event in persist(2, message):
             yield event
-        yield {"type": "error", "message": message}
+        yield with_message_id({"type": "error", "message": message})
     finally:
         # 客户端断开或任务被取消时不会走到上面的结束分支，这里补存已生成的部分
         if not persisted and collector is not None and conversation is not None:
@@ -579,8 +870,9 @@ async def stream_agent(
 ) -> AsyncIterator[dict]:
     """运行 Agent 并以事件流形式产出结果，供 SSE 推送给前端
 
-    事件类型：meta / status / tool_start / tool_end / token /
-    reservation_form / done / error
+    事件类型：meta / status / thinking / tool_start / tool_end / token /
+    reservation_form / done / error；thinking、tool_start、tool_end 携带 block
+    （时间线块下标），前端按到达顺序排列即可还原「思考→工具→思考→…→回答」。
     """
     async for event in _run_agent_stream(db, current_user, data):
         yield event

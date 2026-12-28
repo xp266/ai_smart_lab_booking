@@ -82,12 +82,16 @@ async def save_assistant_message(
     status: int,
     error_message: str | None = None,
     tool_calls: list[dict[str, Any]] | None = None,
+    thinking: str | None = None,
+    timeline: list[dict[str, Any]] | None = None,
 ) -> AiMessage:
     """保存助手消息并更新会话计数，由调用方统一提交事务"""
     message = AiMessage(
         conversation_id=conversation_id,
         role="assistant",
         content=content,
+        thinking=thinking or None,
+        timeline=timeline or None,
         status=status,
         error_message=error_message[:500] if error_message else None,
         tool_calls=tool_calls or None,
@@ -109,6 +113,8 @@ def to_message_response(
         id=item.id,
         role=item.role,
         content=item.content,
+        thinking=item.thinking,
+        timeline=item.timeline,
         status=item.status,
         error_message=item.error_message,
         tool_calls=item.tool_calls,
@@ -270,6 +276,58 @@ async def get_conversation_messages(
         )
         for item in rows
     ]
+
+
+async def remove_failed_assistant_message(
+    db: AsyncSession, conversation_id: int, message_id: int | None = None
+) -> None:
+    """重试失败回复时删除对应的失败助手消息及关联卡片，避免历史残留重复失败记录"""
+    message: AiMessage | None = None
+    if message_id is not None:
+        message = await db.get(AiMessage, message_id)
+        if (
+            message is None
+            or message.conversation_id != conversation_id
+            or message.role != "assistant"
+            or message.status == 1
+        ):
+            message = None
+    else:
+        # 未传消息 ID 时只处理最后一条助手消息，且必须是失败或中断状态
+        message = (
+            await db.execute(
+                select(AiMessage)
+                .where(
+                    AiMessage.conversation_id == conversation_id,
+                    AiMessage.role == "assistant",
+                )
+                .order_by(AiMessage.id.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if message is not None and message.status == 1:
+            message = None
+    if message is None:
+        return
+    await db.execute(
+        delete(AiReservationForm).where(AiReservationForm.message_id == message.id)
+    )
+    await db.delete(message)
+    conversation = await db.get(AiConversation, conversation_id)
+    if conversation is not None and conversation.message_count > 0:
+        conversation.message_count -= 1
+
+
+async def get_last_message(db: AsyncSession, conversation_id: int) -> AiMessage | None:
+    """读取会话最后一条消息，供重试时判断用户消息是否已保存"""
+    return (
+        await db.execute(
+            select(AiMessage)
+            .where(AiMessage.conversation_id == conversation_id)
+            .order_by(AiMessage.id.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
 
 
 async def delete_conversation(

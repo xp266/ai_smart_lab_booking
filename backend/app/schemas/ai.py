@@ -13,6 +13,12 @@ class ChatRequest(BaseModel):
     source_form_id: int | None = Field(
         default=None, gt=0, description="编辑预约卡片后重新生成时，原预约表单 ID"
     )
+    retry: bool = Field(
+        default=False, description="是否重试失败回复，重试时不再保存重复的用户消息"
+    )
+    retry_message_id: int | None = Field(
+        default=None, gt=0, description="重试失败回复时，原失败助手消息 ID"
+    )
 
     @field_validator("content", mode="before")
     @classmethod
@@ -68,7 +74,11 @@ class ReservationFormSubmitRequest(BaseModel):
     date: str = Field(min_length=1, max_length=20, description="预约日期 YYYY-MM-DD")
     start_time: str = Field(min_length=1, max_length=20, description="开始时间 HH:MM")
     end_time: str = Field(min_length=1, max_length=20, description="结束时间 HH:MM")
-    remark: str | None = Field(default=None, max_length=255, description="备注")
+    remark: str = Field(
+        min_length=1,
+        max_length=255,
+        description="备注（预约理由/用途），必填",
+    )
 
     @field_validator("date", "start_time", "end_time", mode="before")
     @classmethod
@@ -80,10 +90,10 @@ class ReservationFormSubmitRequest(BaseModel):
 
     @field_validator("remark", mode="before")
     @classmethod
-    def _empty_remark_to_none(cls, value: object) -> object:
-        """备注为空串时转为 None"""
+    def _strip_remark(cls, value: object) -> object:
+        """去除首尾空白，空白内容视为未填写"""
         if isinstance(value, str):
-            return value.strip() or None
+            return value.strip()
         return value
 
 
@@ -93,6 +103,8 @@ class MessageResponse(BaseModel):
     id: int
     role: str
     content: str
+    thinking: str | None = None
+    timeline: list[dict[str, Any]] | None = None
     status: int
     error_message: str | None = None
     tool_calls: list[dict[str, Any]] | None = None

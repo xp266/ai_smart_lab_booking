@@ -42,8 +42,14 @@
           class="full-width"
         />
       </el-form-item>
-      <el-form-item label="备注">
-        <el-input v-model="form.remark" type="textarea" placeholder="请输入备注信息" />
+      <el-form-item label="备注" prop="remark">
+        <el-input
+          v-model="form.remark"
+          type="textarea"
+          maxlength="255"
+          show-word-limit
+          placeholder="请填写预约理由/用途（必填）"
+        />
       </el-form-item>
     </el-form>
     <template #footer>
@@ -96,6 +102,15 @@ const rules: FormRules<ReserveForm> = {
   date: [{ required: true, message: '请选择预约日期', trigger: 'change' }],
   startTime: [{ required: true, message: '请选择开始时间', trigger: 'change' }],
   endTime: [{ required: true, message: '请选择结束时间', trigger: 'change' }],
+  remark: [
+    {
+      required: true,
+      whitespace: true,
+      message: '请填写预约理由/用途',
+      trigger: 'blur',
+    },
+    { max: 255, message: '备注不能超过 255 个字符', trigger: 'blur' },
+  ],
 }
 
 /** 每次打开时重置表单，避免残留上一次填写的内容 */
@@ -127,7 +142,7 @@ const handleSubmit = async (): Promise<void> => {
       date: form.date,
       start_time: form.startTime,
       end_time: form.endTime,
-      remark: form.remark.trim() || null,
+      remark: form.remark.trim(),
     })
     ElMessage.success('预约已提交，请等待审核')
     emit('update:visible', false)

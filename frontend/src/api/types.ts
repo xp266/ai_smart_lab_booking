@@ -199,7 +199,7 @@ export interface CreateReservationPayload {
   date: string
   start_time: string
   end_time: string
-  remark?: string | null
+  remark: string
 }
 
 /** 对应后端 ReservationResponse，type 由后端按 equipment_id 计算：设备 / 实验室 */
@@ -275,14 +275,29 @@ export interface ReservationFormSubmitPayload {
   date: string
   start_time: string
   end_time: string
-  remark?: string | null
+  remark: string
 }
+
+/** 助手消息过程时间线块：一段思考或一次工具调用，按真实发生顺序排列 */
+export type ProcessTimelineBlock =
+  | { type: 'thinking'; content: string }
+  | {
+      type: 'tool'
+      name: string
+      label: string
+      arguments?: string
+      preview?: string
+      duration_ms?: number | null
+      sources?: string[]
+    }
 
 /** 对应后端 MessageResponse */
 export interface ConversationMessage {
   id: number
   role: 'user' | 'assistant'
   content: string
+  thinking?: string | null
+  timeline?: ProcessTimelineBlock[] | null
   status: number
   error_message: string | null
   tool_calls: ToolCallDetail[] | null
@@ -305,19 +320,34 @@ export interface ReservationFormEditPayload {
   date: string
   start_time: string
   end_time: string
-  remark: string | null
+  remark: string
 }
 
-/** AI 流式对话的 SSE 事件 */
+/** AI 流式对话的 SSE 事件；thinking / tool_start / tool_end 的 block 为时间线块下标 */
 export type ChatStreamEvent =
   | { type: 'meta'; conversation_id: number; request_id: string; title: string }
   | { type: 'status'; message: string }
-  | { type: 'tool_start'; name: string; label: string }
-  | { type: 'tool_end'; name: string; label: string; preview?: string }
+  | { type: 'thinking'; block?: number; content: string }
+  | {
+      type: 'tool_start'
+      block?: number
+      name: string
+      label: string
+      arguments?: string
+    }
+  | {
+      type: 'tool_end'
+      block?: number
+      name: string
+      label: string
+      preview?: string
+      duration_ms?: number | null
+      sources?: string[]
+    }
   | { type: 'token'; content: string }
   | { type: 'reservation_form'; form: ReservationFormInfo }
-  | { type: 'done' }
-  | { type: 'error'; message: string }
+  | { type: 'done'; message_id?: number }
+  | { type: 'error'; message: string; message_id?: number }
 
 /** 对应后端 LlmCallResponse */
 export interface LlmCallInfo {

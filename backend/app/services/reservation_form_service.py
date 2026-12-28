@@ -110,10 +110,9 @@ async def _append_messages(
     target = form.lab_name
     if form.equipment_name:
         target += f" · {form.equipment_name}"
-    remark_text = f"，备注：{payload.remark}" if payload.remark else ""
     content = (
         f"确认预约：{target}，{payload.date} "
-        f"{payload.start_time}-{payload.end_time}{remark_text}"
+        f"{payload.start_time}-{payload.end_time}，备注：{payload.remark}"
     )
     await ai_chat_service.save_user_message(db, conversation, content)
     await ai_chat_service.save_assistant_message(

@@ -29,6 +29,7 @@ from app.common.exceptions import (
 )
 from app.config import settings
 from app.services import kb_service, models_dev_service, reservation_service
+from app.services.file_service import UPLOAD_DIR
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +45,7 @@ def _warmup_kb() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """应用启动时创建上传目录、后台预热向量库、加载模型价格目录并启动后台任务"""
-    settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     # 向量库预热放到后台守护线程：uvicorn 要等 lifespan 启动完成才开始监听端口，
     # 若在此同步等待模型加载，启动后的数秒内前端请求会被全部拒绝；
     # 使用守护线程也能避免退出/热重载时等待耗时的模型加载线程
@@ -118,7 +119,7 @@ app.include_router(ai_usage_router)
 # 上传文件静态访问；目录在 lifespan 中创建，因此关闭导入时的目录检查
 app.mount(
     "/uploads",
-    StaticFiles(directory=settings.UPLOAD_DIR, check_dir=False),
+    StaticFiles(directory=UPLOAD_DIR, check_dir=False),
     name="uploads",
 )
 
