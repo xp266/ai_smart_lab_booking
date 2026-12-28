@@ -26,6 +26,9 @@ cryptography==50.0.1
 # OpenAi
 openai==3.74.1
 
+# 拉取 models.dev 模型价格目录
+httpx==0.28.1
+
 # LangGraph Agent
 langgraph==1.2.11
 langchain-openai==1.6.2

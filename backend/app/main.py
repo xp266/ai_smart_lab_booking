@@ -25,29 +25,35 @@ from app.common.exceptions import (
     validation_exception_handler,
 )
 from app.config import settings
-from app.services import kb_service, reservation_service
+from app.services import kb_service, models_dev_service, reservation_service
 
 logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """应用启动时创建上传目录、预热向量库并启动过期预约自动取消任务"""
+    """应用启动时创建上传目录、预热向量库、加载模型价格目录并启动后台任务"""
     settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     # 预热向量库：把模型加载与首次检索挪到启动阶段，避免拖慢首个请求触发前端超时
     try:
         await asyncio.to_thread(kb_service.warmup)
     except Exception:
         logger.exception("向量库预热失败，服务继续启动")
-    # 启动项目时开启异步的扫描任务
-    task = asyncio.create_task(reservation_service.run_expire_scan())
+    # 先读本地价格目录缓存，拉取更新交给后台任务，避免外部网络拖慢启动
+    try:
+        await asyncio.to_thread(models_dev_service.load_cache)
+    except Exception:
+        logger.exception("加载模型价格目录缓存失败")
+    expire_task = asyncio.create_task(reservation_service.run_expire_scan())
+    price_task = asyncio.create_task(models_dev_service.run_refresh_loop())
     try:
         yield
     finally:
         # 关闭项目时同时取消异步任务
-        task.cancel()
-        with suppress(asyncio.CancelledError):
-            await task
+        for task in (expire_task, price_task):
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
 
 
 app = FastAPI(

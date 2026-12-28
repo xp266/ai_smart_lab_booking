@@ -185,7 +185,7 @@ class AiUsageLog(Base):
         Integer, nullable=True, comment="总耗时（毫秒）"
     )
     estimated_cost: Mapped[Decimal | None] = mapped_column(
-        Numeric(12, 6), nullable=True, comment="预估费用（元）"
+        Numeric(12, 6), nullable=True, comment="预估费用（美元）"
     )
 
 
