@@ -118,6 +118,7 @@
 </template>
 
 <script setup lang="ts">
+defineOptions({ name: 'UserView' })
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { Plus, Search } from '@element-plus/icons-vue'
