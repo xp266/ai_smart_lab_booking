@@ -47,6 +47,9 @@ class AiMessage(Base):
         String(20), nullable=False, comment="角色：user-用户，assistant-助手"
     )
     content: Mapped[str] = mapped_column(Text, nullable=False, comment="消息内容")
+    thinking: Mapped[str | None] = mapped_column(
+        Text, nullable=True, comment="模型思考过程内容"
+    )
     status: Mapped[int] = mapped_column(
         Integer, nullable=False, default=1, comment="状态：1-成功，2-失败，3-已中断"
     )
@@ -55,6 +58,9 @@ class AiMessage(Base):
     )
     tool_calls: Mapped[list[dict[str, Any]] | None] = mapped_column(
         JSON, nullable=True, comment="工具调用摘要"
+    )
+    timeline: Mapped[list[dict[str, Any]] | None] = mapped_column(
+        JSON, nullable=True, comment="思考与工具按发生顺序排列的过程时间线"
     )
 
 

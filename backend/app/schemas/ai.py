@@ -13,6 +13,12 @@ class ChatRequest(BaseModel):
     source_form_id: int | None = Field(
         default=None, gt=0, description="编辑预约卡片后重新生成时，原预约表单 ID"
     )
+    retry: bool = Field(
+        default=False, description="是否重试失败回复，重试时不再保存重复的用户消息"
+    )
+    retry_message_id: int | None = Field(
+        default=None, gt=0, description="重试失败回复时，原失败助手消息 ID"
+    )
 
     @field_validator("content", mode="before")
     @classmethod
@@ -97,6 +103,8 @@ class MessageResponse(BaseModel):
     id: int
     role: str
     content: str
+    thinking: str | None = None
+    timeline: list[dict[str, Any]] | None = None
     status: int
     error_message: str | None = None
     tool_calls: list[dict[str, Any]] | None = None
