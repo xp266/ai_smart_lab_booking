@@ -1,0 +1,4 @@
+-r requirements.txt
+
+# In-memory database for reservation regression tests.
+aiosqlite>=0.20,<1

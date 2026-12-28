@@ -93,6 +93,14 @@ ruff format app                            # 代码格式化
 
 > `ruff` 未包含在 `requirements.txt` 中，使用前需单独安装：`pip install ruff`。
 
+预约回归测试使用独立的 SQLite 内存数据库：
+
+```bash
+cd backend
+python -m pip install -r requirements-dev.txt
+python -m unittest discover -s tests -v
+```
+
 ## 项目结构
 
 ```text
