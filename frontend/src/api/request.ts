@@ -58,6 +58,27 @@ export class ApiError extends Error {
 }
 
 // 响应拦截：拆信封，失败统一抛 ApiError
+// 后端刚启动或热重载时连接会被拒绝，对幂等的 GET 做短暂重试等待端口恢复
+type RetryableConfig = AxiosRequestConfig & { retryCount?: number }
+
+const RETRYABLE_STATUS = new Set([502, 503, 504])
+const MAX_RETRY_COUNT = 2
+const RETRY_DELAY = 500
+
+/** 判断响应体是否为后端统一信封，代理报错、纯文本堆栈等都不是 */
+const isApiResponse = (body: unknown): body is ApiResponse =>
+  typeof body === 'object' && body !== null && typeof (body as ApiResponse).code === 'number'
+
+/** 仅连接类错误可重试：拿到统一信封的业务错误重试没有意义 */
+const isRetryableError = (error: AxiosError<ApiResponse>): boolean => {
+  // 超时和主动取消不重试，避免成倍拉长等待
+  if (error.code === 'ECONNABORTED' || error.code === 'ERR_CANCELED') return false
+  if (isApiResponse(error.response?.data)) return false
+  const status = error.response?.status
+  // 未拿到响应（连接被拒、网络中断）或代理/网关的 502、503、504 才重试
+  return status === undefined || RETRYABLE_STATUS.has(status)
+}
+
 service.interceptors.response.use(
   (response: AxiosResponse<ApiResponse>) => {
     const body = response.data
@@ -68,7 +89,23 @@ service.interceptors.response.use(
     }
     return body?.data as never
   },
-  (error: AxiosError<ApiResponse>) => {
+  async (error: AxiosError<ApiResponse>) => {
+    const config = error.config as RetryableConfig | undefined
+    const retryCount = config?.retryCount ?? 0
+    if (
+      config &&
+      config.method?.toLowerCase() === 'get' &&
+      retryCount < MAX_RETRY_COUNT &&
+      isRetryableError(error)
+    ) {
+      const nextRetry = retryCount + 1
+      config.retryCount = nextRetry
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, RETRY_DELAY * nextRetry)
+      })
+      return service.request(config)
+    }
+
     const status = error.response?.status
     const body = error.response?.data
 
@@ -78,14 +115,22 @@ service.interceptors.response.use(
       return Promise.reject(new ApiError(body?.message || '登录已失效，请重新登录', 401))
     }
 
-    if (body && typeof body.code === 'number') {
+    if (isApiResponse(body)) {
       const fieldErrors = Array.isArray(body.data) ? (body.data as FieldError[]) : []
       return Promise.reject(new ApiError(body.message || '请求失败', body.code, fieldErrors))
     }
 
+    // 有响应但不是统一信封：开发代理 502（后端未就绪）、网关错误页或纯文本堆栈
+    if (status !== undefined) {
+      const message = RETRYABLE_STATUS.has(status)
+        ? '服务暂时不可用，请稍后重试'
+        : `服务异常（HTTP ${status}），请稍后重试`
+      return Promise.reject(new ApiError(message, status))
+    }
+
     const fallback =
       error.code === 'ECONNABORTED' ? '请求超时，请稍后重试' : '网络异常，请检查服务是否启动'
-    return Promise.reject(new ApiError(fallback, status ?? 0))
+    return Promise.reject(new ApiError(fallback, 0))
   },
 )
 

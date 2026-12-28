@@ -3,6 +3,7 @@ import logging
 from fastapi import Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import InterfaceError, OperationalError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.common.response import Response
@@ -44,6 +45,19 @@ async def http_exception_handler(
         status_code=exc.status_code,
         content=Response.error(
             code=exc.status_code, message=str(exc.detail)
+        ).model_dump(),
+    )
+
+
+async def database_exception_handler(
+    request: Request, exc: OperationalError | InterfaceError
+) -> JSONResponse:
+    """数据库连接异常处理器：返回明确的 JSON 提示，避免被误判为网络异常"""
+    logger.exception("数据库访问失败: %s %s", request.method, request.url.path)
+    return JSONResponse(
+        status_code=503,
+        content=Response.error(
+            code=503, message="数据库连接异常，请稍后重试"
         ).model_dump(),
     )
 

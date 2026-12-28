@@ -1,11 +1,13 @@
 import asyncio
 import logging
+import threading
 from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.exc import InterfaceError, OperationalError
 from starlette.exceptions import HTTPException
 
 from app.api.ai import router as ai_router
@@ -20,6 +22,7 @@ from app.api.user import router as user_router
 from app.common.exceptions import (
     BusinessException,
     business_exception_handler,
+    database_exception_handler,
     global_exception_handler,
     http_exception_handler,
     validation_exception_handler,
@@ -30,15 +33,22 @@ from app.services import kb_service, models_dev_service, reservation_service
 logger = logging.getLogger(__name__)
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    """应用启动时创建上传目录、预热向量库、加载模型价格目录并启动后台任务"""
-    settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-    # 预热向量库：把模型加载与首次检索挪到启动阶段，避免拖慢首个请求触发前端超时
+def _warmup_kb() -> None:
+    """后台预热向量库，加载向量模型耗时较长，不能阻塞端口监听"""
     try:
-        await asyncio.to_thread(kb_service.warmup)
+        kb_service.warmup()
     except Exception:
         logger.exception("向量库预热失败，服务继续启动")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """应用启动时创建上传目录、后台预热向量库、加载模型价格目录并启动后台任务"""
+    settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    # 向量库预热放到后台守护线程：uvicorn 要等 lifespan 启动完成才开始监听端口，
+    # 若在此同步等待模型加载，启动后的数秒内前端请求会被全部拒绝；
+    # 使用守护线程也能避免退出/热重载时等待耗时的模型加载线程
+    threading.Thread(target=_warmup_kb, name="kb-warmup", daemon=True).start()
     # 先读本地价格目录缓存，拉取更新交给后台任务，避免外部网络拖慢启动
     try:
         await asyncio.to_thread(models_dev_service.load_cache)
@@ -60,7 +70,10 @@ app = FastAPI(
     title=settings.APP_NAME,
     description="实验室智能预约系统后端接口",
     version="0.0.1",
-    debug=settings.DEBUG,
+    # 固定关闭 Starlette 调试模式：debug=True 时未捕获异常会返回纯文本堆栈，
+    # 绕过全局异常处理器的统一 JSON 信封，前端只能误报为网络异常；
+    # settings.DEBUG 仍用于 SQL 日志等调试能力（见 database.py）
+    debug=False,
     lifespan=lifespan,
 )
 
@@ -111,6 +124,9 @@ app.mount(
 
 # 注册异常处理器
 app.add_exception_handler(BusinessException, business_exception_handler)
+# 数据库连接类异常单独处理，返回明确的 JSON 提示而不是被前端当成网络异常
+app.add_exception_handler(OperationalError, database_exception_handler)
+app.add_exception_handler(InterfaceError, database_exception_handler)
 app.add_exception_handler(HTTPException, http_exception_handler)
 app.add_exception_handler(RequestValidationError, validation_exception_handler)
 

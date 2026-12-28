@@ -9,7 +9,7 @@ from app.database import AsyncSessionLocal, get_db
 from app.dependencies.auth import get_current_user
 from app.models.user import User
 from app.schemas.ai import ChatRequest, ReservationFormSubmitRequest
-from app.services import agent_service, ai_chat_service, reservation_form_service
+from app.services import ai_chat_service, reservation_form_service
 
 router = APIRouter(prefix="/api/ai", tags=["AI相关接口"])
 
@@ -25,6 +25,9 @@ async def chat_stream(
     current_user: User = Depends(get_current_user),
 ):
     """AI 流式对话，登录用户可访问，返回 text/event-stream"""
+    # 延迟导入 Agent 依赖（langchain / langgraph），避免拖慢后端启动时的端口监听
+    from app.services import agent_service
+
     # 只保存标量 ID，不把鉴权依赖中的 ORM 对象交给流式生成器
     user_id = current_user.id
 
