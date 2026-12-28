@@ -68,7 +68,12 @@
           </el-menu>
         </el-aside>
         <el-main>
-          <router-view></router-view>
+          <!-- AI 对话页缓存组件实例，切换菜单再回来仍保持当前会话；刷新页面才会重新开始 -->
+          <router-view v-slot="{ Component }">
+            <keep-alive include="AIChat">
+              <component :is="Component" />
+            </keep-alive>
+          </router-view>
         </el-main>
       </el-container>
     </el-container>

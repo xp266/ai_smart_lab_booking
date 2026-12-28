@@ -111,7 +111,7 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onMounted, reactive, ref } from 'vue'
+import { nextTick, onActivated, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Delete, Expand, Fold, Plus } from '@element-plus/icons-vue'
 
@@ -133,6 +133,9 @@ import type {
   ToolCallDetail,
 } from '@/api/types'
 import { renderMarkdown } from '@/utils/markdown'
+
+// 与布局里的 keep-alive include 对应，用于切换页面后保留当前会话
+defineOptions({ name: 'AIChat' })
 
 /** 页面上展示的消息，statusText/steps 只用于展示过程，不会发给后端 */
 interface ChatUiMessage {
@@ -422,6 +425,11 @@ const handleConfirmForm = async (message: ChatUiMessage): Promise<void> => {
 onMounted(async () => {
   resetMessages()
   await loadConversations()
+})
+
+// 从其他页面切回来时恢复消息后滚动到底部
+onActivated(() => {
+  scrollToBottom()
 })
 </script>
 
