@@ -50,17 +50,27 @@
       </div>
     </div>
     <div v-else class="card-tip">
-      <template v-if="form.status === 1">预约已提交，等待管理员审核。</template>
+      <template v-if="form.status === 1">
+        预约已提交，可查看最新审核结果。
+        <el-button v-if="form.reservation_id" link type="primary" @click="detailVisible = true"
+          >查看预约详情</el-button
+        >
+      </template>
       <template v-else>该卡片已失效，请使用最新生成的卡片提交预约。</template>
     </div>
+    <ReservationDetailDialog
+      v-model:visible="detailVisible"
+      :reservation-id="form.reservation_id"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { Calendar } from '@element-plus/icons-vue'
 
 import type { ReservationFormInfo } from '@/api/types'
+import ReservationDetailDialog from '@/components/ReservationDetailDialog.vue'
 
 type TagType = 'primary' | 'success' | 'info' | 'warning' | 'danger'
 
@@ -69,6 +79,7 @@ const props = defineProps<{
   submitting?: boolean
   disabled?: boolean
 }>()
+const detailVisible = ref(false)
 
 const emit = defineEmits<{
   confirm: []
@@ -182,6 +193,8 @@ const statusLabel = computed(() => STATUS_TEXT[props.form.status] ?? '未知状�
 }
 
 .field-value {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   font-size: 13px;
   color: #303133;
   word-break: break-word;

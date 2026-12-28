@@ -22,7 +22,14 @@
         <el-button type="primary" @click="handleSearch">查询</el-button>
       </div>
 
-      <el-table v-loading="loading" :data="tableData" style="width: 100%">
+      <el-table
+        v-loading="loading"
+        :data="tableData"
+        row-key="id"
+        row-class-name="reservation-row"
+        style="width: 100%"
+        @row-click="openDetails"
+      >
         <el-table-column prop="lab_name" label="实验室" min-width="140">
           <template #default="{ row }">{{ row.lab_name ?? '-' }}</template>
         </el-table-column>
@@ -38,7 +45,7 @@
         <el-table-column label="预约时段" width="130">
           <template #default="{ row }">{{ row.start_time }} - {{ row.end_time }}</template>
         </el-table-column>
-        <el-table-column label="备注" min-width="140">
+        <el-table-column label="备注" min-width="140" show-overflow-tooltip>
           <template #default="{ row }">{{ row.remark || '-' }}</template>
         </el-table-column>
         <el-table-column label="预约人" width="100">
@@ -49,11 +56,15 @@
             <el-tag :type="statusType(row.status)">{{ statusText(row.status) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="160" fixed="right">
+        <el-table-column label="审核理由" min-width="160" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.audit_reason || '-' }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="230" fixed="right">
           <template #default="{ row }">
+            <el-button type="primary" text @click.stop="openDetails(row)">详情</el-button>
             <template v-if="row.status === 0">
-              <el-button type="success" text bg @click="handleAudit(row, 1)">通过</el-button>
-              <el-button type="danger" text bg @click="handleAudit(row, 2)">拒绝</el-button>
+              <el-button type="success" text bg @click.stop="openAudit(row, 1)">通过</el-button>
+              <el-button type="danger" text bg @click.stop="openAudit(row, 2)">拒绝</el-button>
             </template>
           </template>
         </el-table-column>
@@ -70,16 +81,22 @@
         />
       </div>
     </el-card>
+    <ReservationDetailDialog
+      v-model:visible="detailVisible"
+      :reservation-id="selectedReservationId"
+      :audit-status="selectedAuditStatus"
+      @audited="handleAudited"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
 
-import { auditReservationApi, getReservationPageListApi } from '@/api/reservation'
+import { getReservationPageListApi } from '@/api/reservation'
 import { showApiError } from '@/api/request'
 import type { ReservationInfo } from '@/api/types'
+import ReservationDetailDialog from '@/components/ReservationDetailDialog.vue'
 
 type TagType = 'primary' | 'success' | 'info' | 'warning' | 'danger'
 
@@ -103,6 +120,21 @@ const statusText = (status: number): string => STATUS_TEXT[status] ?? '-'
 const loading = ref(false)
 const tableData = ref<ReservationInfo[]>([])
 const total = ref(0)
+const detailVisible = ref(false)
+const selectedReservationId = ref<number | null>(null)
+const selectedAuditStatus = ref<1 | 2>()
+
+const openDetails = (row: ReservationInfo): void => {
+  selectedReservationId.value = row.id
+  selectedAuditStatus.value = undefined
+  detailVisible.value = true
+}
+
+const openAudit = (row: ReservationInfo, status: 1 | 2): void => {
+  selectedReservationId.value = row.id
+  selectedAuditStatus.value = status
+  detailVisible.value = true
+}
 
 /** 查询条件，审核页默认筛「待审核」 */
 const params = reactive<{
@@ -143,30 +175,11 @@ const handleSearch = (): void => {
   void load()
 }
 
-const handleAudit = async (row: ReservationInfo, status: 1 | 2): Promise<void> => {
-  const action = status === 1 ? '通过' : '拒绝'
-  try {
-    await ElMessageBox.confirm(`确认${action} [${row.user_name ?? '该用户'}] 的预约？`, '审核', {
-      type: 'warning',
-      confirmButtonText: '确定',
-      cancelButtonText: '取消',
-    })
-  } catch {
-    // 用户点了取消
-    return
+const handleAudited = async (): Promise<void> => {
+  if (params.status === 0 && tableData.value.length === 1 && params.page > 1) {
+    params.page -= 1
   }
-
-  try {
-    await auditReservationApi(row.id, status)
-    ElMessage.success(`审核${action}`)
-    // 默认只看待审核，审完当前页只有一条时回退一页
-    if (tableData.value.length === 1 && params.page > 1) {
-      params.page -= 1
-    }
-    await load()
-  } catch (error) {
-    showApiError(error)
-  }
+  await load()
 }
 
 onMounted(() => {
@@ -175,6 +188,10 @@ onMounted(() => {
 </script>
 
 <style scoped>
+:deep(.reservation-row) {
+  cursor: pointer;
+}
+
 .page-title {
   font-size: 16px;
   font-weight: bold;

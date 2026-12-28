@@ -1,4 +1,6 @@
-from sqlalchemy import ForeignKey, String
+from datetime import datetime
+
+from sqlalchemy import DateTime, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
@@ -29,8 +31,12 @@ class Reservation(Base):
     end_time: Mapped[str] = mapped_column(
         String(20), nullable=False, comment="结束时间"
     )
-    remark: Mapped[str | None] = mapped_column(
-        String(255), nullable=True, comment="备注"
+    remark: Mapped[str | None] = mapped_column(Text, nullable=True, comment="备注")
+    audit_reason: Mapped[str | None] = mapped_column(
+        Text, nullable=True, comment="审核理由，预约人可见"
+    )
+    audited_at: Mapped[datetime | None] = mapped_column(
+        DateTime, nullable=True, comment="审核时间"
     )
     status: Mapped[int] = mapped_column(
         default=0, comment="预约状态 0待审核，1已通过，2已拒绝，3已取消"
