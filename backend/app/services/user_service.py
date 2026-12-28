@@ -162,4 +162,10 @@ async def delete_user(user_id: int, current_user: User, db: AsyncSession) -> Non
     if user is None:
         raise BusinessException(message="用户不存在")
     await db.delete(user)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise BusinessException(
+            message="用户存在预约记录，请改为禁用账号", code=409
+        ) from None

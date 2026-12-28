@@ -124,7 +124,7 @@ def _sum_tokens(collector: UsageCollector) -> tuple[int, int, int, int, int]:
 
 
 async def save_usage_log(db: AsyncSession, collector: UsageCollector) -> AiUsageLog:
-    """保存一轮对话的用量流水和模型调用明细"""
+    """写入用量流水和模型明细，由调用方统一提交事务。"""
     input_tokens, output_tokens, reasoning_tokens, cached_tokens, total_tokens = (
         _sum_tokens(collector)
     )
@@ -174,7 +174,7 @@ async def save_usage_log(db: AsyncSession, collector: UsageCollector) -> AiUsage
                 finish_reason=call.finish_reason,
             )
         )
-    await db.commit()
+    await db.flush()
     return log
 
 
@@ -221,6 +221,8 @@ def _build_conditions(
 ) -> list:
     """组装流水查询条件"""
     conditions = []
+    if start_date and end_date and start_date > end_date:
+        raise BusinessException(message="结束日期不能早于开始日期")
     if start_date:
         conditions.append(AiUsageLog.create_time >= _parse_local_date(start_date))
     if end_date:

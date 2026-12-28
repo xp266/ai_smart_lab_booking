@@ -1,4 +1,5 @@
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -146,4 +147,10 @@ async def delete_equipment(equipment_id: int, db: AsyncSession) -> None:
     if equipment is None:
         raise BusinessException(message="实验室设备不存在")
     await db.delete(equipment)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise BusinessException(
+            message="设备存在预约记录，请改为停用设备", code=409
+        ) from None

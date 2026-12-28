@@ -24,7 +24,7 @@ AsyncSessionLocal = async_sessionmaker(
 )
 
 
-async def get_db() -> AsyncGenerator[AsyncSession]:
+async def get_db() -> AsyncGenerator[AsyncSession, None]:
     """FastAPI 依赖：每个请求一个会话，结束后自动关闭"""
     async with AsyncSessionLocal() as session:
         yield session

@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -20,6 +21,7 @@ class Settings(BaseSettings):
 
     APP_NAME: str
     DEBUG: bool
+    APP_TIMEZONE: str = "Asia/Shanghai"
     DATABASE_URL: str
     CORS_ORIGINS: Annotated[list[str], NoDecode] = []
 
@@ -35,6 +37,15 @@ class Settings(BaseSettings):
 
     # RAG 知识库向量模型路径
     KB_MODEL_PATH: str = "BAAI/bge-small-zh-v1.5"
+
+    @field_validator("APP_TIMEZONE")
+    @classmethod
+    def _validate_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ValueError, ZoneInfoNotFoundError) as exc:
+            raise ValueError("APP_TIMEZONE 必须是有效的 IANA 时区") from exc
+        return value
 
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod

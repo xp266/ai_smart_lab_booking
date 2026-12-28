@@ -1,10 +1,17 @@
 from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.exceptions import BusinessException
 from app.common.response import PageResponse
 from app.models.lab import Lab
-from app.schemas.lab import LabCreateRequest, LabResponse, LabUpdateRequest
+from app.schemas.lab import (
+    LabCreateRequest,
+    LabResponse,
+    LabUpdateRequest,
+    validate_opening_hours,
+)
+from app.utils.datetime_utils import normalize_time
 
 # 允许通过更新接口显式清空（置为 NULL）的可选字段
 NULLABLE_FIELDS = {"location", "open_time", "close_time", "description", "img"}
@@ -90,6 +97,13 @@ async def update_lab(
         if existing.first() is not None:
             raise BusinessException(message="实验室名称已存在", code=409)
 
+    try:
+        validate_opening_hours(
+            payload.get("open_time", normalize_time(lab.open_time)),
+            payload.get("close_time", normalize_time(lab.close_time)),
+        )
+    except ValueError as exc:
+        raise BusinessException(message=str(exc)) from exc
     for field, value in payload.items():
         setattr(lab, field, value)
     await db.commit()
@@ -103,4 +117,10 @@ async def delete_lab(lab_id: int, db: AsyncSession) -> None:
     if lab is None:
         raise BusinessException(message="实验室不存在")
     await db.delete(lab)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise BusinessException(
+            message="实验室存在关联设备或预约记录，请改为关闭实验室", code=409
+        ) from None
