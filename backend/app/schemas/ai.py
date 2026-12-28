@@ -2,6 +2,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.schemas.reservation import ReservationCreateRequest
+
 
 class ChatRequest(BaseModel):
     """发起对话的请求"""
@@ -9,7 +11,7 @@ class ChatRequest(BaseModel):
     conversation_id: int | None = Field(
         default=None, gt=0, description="会话 ID，不传表示新建会话"
     )
-    content: str = Field(min_length=1, max_length=2000, description="用户输入内容")
+    content: str = Field(min_length=1, max_length=4000, description="用户输入内容")
     source_form_id: int | None = Field(
         default=None, gt=0, description="编辑预约卡片后重新生成时，原预约表单 ID"
     )
@@ -66,35 +68,8 @@ class ReservationFormSubmitResponse(BaseModel):
     messages: list["MessageResponse"] = Field(default_factory=list)
 
 
-class ReservationFormSubmitRequest(BaseModel):
+class ReservationFormSubmitRequest(ReservationCreateRequest):
     """用户确认预约表单后提交预约的请求"""
-
-    lab_id: int = Field(gt=0, description="实验室 ID")
-    equipment_id: int | None = Field(default=None, gt=0, description="设备 ID")
-    date: str = Field(min_length=1, max_length=20, description="预约日期 YYYY-MM-DD")
-    start_time: str = Field(min_length=1, max_length=20, description="开始时间 HH:MM")
-    end_time: str = Field(min_length=1, max_length=20, description="结束时间 HH:MM")
-    remark: str = Field(
-        min_length=1,
-        max_length=255,
-        description="备注（预约理由/用途），必填",
-    )
-
-    @field_validator("date", "start_time", "end_time", mode="before")
-    @classmethod
-    def _strip_required(cls, value: object) -> object:
-        """去除首尾空白"""
-        if isinstance(value, str):
-            return value.strip()
-        return value
-
-    @field_validator("remark", mode="before")
-    @classmethod
-    def _strip_remark(cls, value: object) -> object:
-        """去除首尾空白，空白内容视为未填写"""
-        if isinstance(value, str):
-            return value.strip()
-        return value
 
 
 class MessageResponse(BaseModel):

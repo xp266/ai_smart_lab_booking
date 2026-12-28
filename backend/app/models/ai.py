@@ -103,7 +103,7 @@ class AiReservationForm(Base):
         String(20), nullable=False, comment="结束时间"
     )
     remark: Mapped[str | None] = mapped_column(
-        String(255), nullable=True, comment="备注"
+        Text, nullable=True, comment="备注"
     )
     status: Mapped[int] = mapped_column(
         Integer,

@@ -1,3 +1,5 @@
+from typing import Annotated
+
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -5,7 +7,11 @@ from app.common.response import Response
 from app.database import get_db
 from app.dependencies.auth import get_current_admin, get_current_user
 from app.models.user import User
-from app.schemas.reservation import AuditReservationRequest, ReservationCreateRequest
+from app.schemas.reservation import (
+    AuditReservationRequest,
+    ReservationAvailabilityRequest,
+    ReservationCreateRequest,
+)
 from app.services import reservation_service
 
 router = APIRouter(prefix="/api/reservation", tags=["预约相关接口"])
@@ -42,6 +48,30 @@ async def get_reservation_page_list(
     return Response.success(data=res)
 
 
+@router.get("/availability", response_model=Response)
+async def get_reservation_availability(
+    data: Annotated[ReservationAvailabilityRequest, Query()],
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """查询资源占用，不公开他人的预约人、备注或审核理由"""
+    res = await reservation_service.get_reservation_availability(db, data)
+    return Response.success(data=res)
+
+
+@router.get("/{reservation_id}", response_model=Response)
+async def get_reservation_detail(
+    reservation_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """查看完整预约信息，仅本人或管理员可访问"""
+    res = await reservation_service.get_reservation_detail(
+        db, current_user, reservation_id
+    )
+    return Response.success(data=res)
+
+
 @router.put("/{reservation_id}/cancel", response_model=Response)
 async def cancel_reservation(
     reservation_id: int,
@@ -61,5 +91,7 @@ async def audit_reservation(
     db: AsyncSession = Depends(get_db),
 ):
     """审核预约，仅管理员可访问"""
-    await reservation_service.audit_reservation(db, reservation_id, data.status)
+    await reservation_service.audit_reservation(
+        db, reservation_id, data.status, data.audit_reason
+    )
     return Response.success(message="审核成功")

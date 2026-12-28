@@ -37,7 +37,7 @@ from app.services.ai_chat_service import get_forms_by_message_ids
 logger = logging.getLogger(__name__)
 
 # 单次图执行的最大步数，agent 与 tools 每执行一次各算一步，防止无限循环
-RECURSION_LIMIT = 10
+RECURSION_LIMIT = 16
 
 # 大模型调用失败后的最大尝试次数（含首次）与退避基数（秒）
 LLM_MAX_ATTEMPTS = 3
@@ -50,6 +50,7 @@ TOOL_LABELS = {
     "search_lab_docs": "检索实验室知识库",
     "list_open_labs": "查询开放实验室",
     "list_lab_equipments": "查询实验室设备",
+    "check_reservation_availability": "查询预约占用与空闲时段",
     "create_reservation_form": "生成预约确认卡片",
     "get_today": "获取今天日期",
 }
@@ -63,9 +64,11 @@ SYSTEM_PROMPT = """你是智能实验室预约系统的 Agent，回答要简洁�
    安全规范、设备使用、常见问题等说明
 2. list_open_labs：查询当前开放中的实验室，可按名称或位置关键字筛选
 3. list_lab_equipments：查询某个实验室下的设备列表（status：0-维修，1-正常）
-4. create_reservation_form：生成预约确认卡片展示给用户确认或编辑，不会直接提交预约；
+4. check_reservation_availability：查询指定实验室或设备某天的已占用和空闲时段，
+   可传 start_time/end_time 检查指定时段，无需预约备注
+5. create_reservation_form：生成预约确认卡片展示给用户确认或编辑，不会直接提交预约；
    remark（备注/预约理由）为必填
-5. get_today：获取服务器当前日期，用于换算今天、明天、后天等相对日期
+6. get_today：获取服务器当前日期，用于换算今天、明天、后天等相对日期
 
 ## 必须遵守
 遇到有关时效性的内容例如今天、明天、后天等，必须调用 get_today 获取当前日期再推算。
@@ -74,7 +77,16 @@ SYSTEM_PROMPT = """你是智能实验室预约系统的 Agent，回答要简洁�
 不要编造资料里没有的内容；如果资料里没有相关内容，如实告知并建议联系管理员。
 用户询问当前开放中的实验室，或某实验室的位置、容量、实时开放时间时，
 调用 list_open_labs 查询实时数据。
-用户提出预约需求时，如果用户还没有说明预约理由（备注），必须先询问用户预约的理由或用途，
+设备 status=1 只表示设备正常，绝不代表用户所选时段可以预约。
+确定实验室/设备 ID 和日期后，必须先调用 check_reservation_availability 查询实时占用；
+用户已指定时段时必须传入 start_time 和 end_time，不能省略。
+此查询必须在声称可以预约、推荐任何时段或询问预约理由之前完成。
+is_available=false 时先告知具体原因和冲突时段，依据 available_slots 推荐空闲时段，
+不能凭空建议明天下午或其他未查过的日期，也不要继续收集该冲突时段的预约理由。
+不同日期、不同设备或用户修改时段后必须重新查询，不能沿用历史查询结果。
+待审核和已通过的预约都占用时段，已拒绝和已取消不占用；
+仅约实验室和约设备分别判断，不可把实验室时段当成设备的占用情况。
+用户提出预约需求时，先完成时段查询；时段可用但尚未说明预约理由（备注），再询问理由或用途，
 等用户明确回答理由后，再调用 create_reservation_form 生成确认卡片；
 绝对不能自行编造、猜测或留空备注。
 用户提出预约需求并给出实验室、日期、时段和预约理由后，

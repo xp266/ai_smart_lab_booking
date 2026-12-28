@@ -6,12 +6,15 @@ from datetime import datetime
 from typing import Annotated
 
 from langchain_core.tools import tool
-from pydantic import Field
+from pydantic import Field, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.exceptions import BusinessException
 from app.models.user import User
-from app.schemas.reservation import ReservationCreateRequest
+from app.schemas.reservation import (
+    ReservationAvailabilityRequest,
+    ReservationCreateRequest,
+)
 from app.services import equipment_service, kb_service, lab_service, reservation_service
 
 logger = logging.getLogger(__name__)
@@ -93,7 +96,7 @@ def build_tools(
             str, Field(description="设备名称关键字，可为空字符串")
         ] = "",
     ) -> str:
-        """查询某个实验室下的设备列表，返回设备状态（status：0-维修，1-正常）"""
+        """查询设备状态（0维修、1正常）；不代表时段空闲，需另查预约占用"""
         try:
             keyword = keywords.strip() or None
             async with db_lock:
@@ -124,6 +127,42 @@ def build_tools(
             return _error("查询实验室设备失败")
 
     @tool
+    async def check_reservation_availability(
+        lab_id: Annotated[int, Field(description="实验室 ID")],
+        date: Annotated[str, Field(description="预约日期 YYYY-MM-DD")],
+        equipment_id: Annotated[
+            int | None, Field(description="设备 ID；只预约实验室时留空")
+        ] = None,
+        start_time: Annotated[
+            str | None, Field(description="开始时间 HH:MM，与结束时间同时提供")
+        ] = None,
+        end_time: Annotated[
+            str | None, Field(description="结束时间 HH:MM，与开始时间同时提供")
+        ] = None,
+    ) -> str:
+        """查询所有用户的已占用和空闲时段。推荐时段或询问备注前必须查询，无需备注"""
+        try:
+            payload = ReservationAvailabilityRequest(
+                lab_id=lab_id,
+                equipment_id=equipment_id,
+                date=date,
+                start_time=start_time,
+                end_time=end_time,
+            )
+            async with db_lock:
+                result = await reservation_service.get_reservation_availability(
+                    db, payload
+                )
+            return json.dumps({"ok": True, **result.model_dump()}, ensure_ascii=False)
+        except BusinessException as exc:
+            return _error(exc.message)
+        except ValidationError:
+            return _error("请提供正确的日期 YYYY-MM-DD 和时段 HH:MM")
+        except Exception:
+            logger.exception("查询预约时段失败")
+            return _error("查询预约时段失败，请稍后重试")
+
+    @tool
     async def create_reservation_form(
         lab_id: Annotated[int, Field(description="实验室 ID")],
         date: Annotated[str, Field(description="预约日期，格式 YYYY-MM-DD")],
@@ -144,7 +183,7 @@ def build_tools(
     ) -> str:
         """生成预约确认卡片展示给用户确认或编辑，不会直接提交预约"""
         try:
-            remark_text = (remark or "").strip()[:255]
+            remark_text = (remark or "").strip()
             if not remark_text:
                 return _error(
                     "缺少预约备注（预约理由），请先询问用户预约理由后再生成预约卡片"
@@ -183,6 +222,8 @@ def build_tools(
             )
         except BusinessException as exc:
             return _error(exc.message)
+        except ValidationError:
+            return _error("预约信息格式错误，请检查日期、时段和备注（最多 2000 字）")
         except Exception:
             logger.exception("生成预约确认卡片失败")
             return _error("生成预约确认卡片失败，请稍后重试")
@@ -196,6 +237,7 @@ def build_tools(
         search_lab_docs,
         list_open_labs,
         list_lab_equipments,
+        check_reservation_availability,
         create_reservation_form,
         get_today,
     ]
