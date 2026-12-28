@@ -6,9 +6,16 @@ import { useUserStore } from '@/stores/user'
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
-    { path: '/', redirect: '/manager/home' },
-    { path: '/login', name: 'Login', component: () => import('@/views/Login.vue') },
-    { path: '/register', name: 'Register', component: () => import('@/views/Register.vue') },
+    {
+      path: '/',
+      component: () => import('@/layouts/AuthLayout.vue'),
+      children: [
+        // 根路径由全局守卫判断：未登录进入登录页，已登录进入系统首页
+        { path: '', redirect: '/manager/home' },
+        { path: 'login', name: 'Login', component: () => import('@/views/Login.vue') },
+        { path: 'register', name: 'Register', component: () => import('@/views/Register.vue') },
+      ],
+    },
     {
       path: '/manager',
       name: 'Layout',

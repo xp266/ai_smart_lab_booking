@@ -25,7 +25,11 @@
           range-separator="至"
           start-placeholder="开始日期"
           end-placeholder="结束日期"
+          :shortcuts="dateShortcuts"
+          :disabled-date="disableFutureDate"
+          unlink-panels
           class="date-picker"
+          @change="handleSearch"
         />
         <el-input
           v-model="params.user_key_words"
@@ -74,44 +78,45 @@
       </div>
 
       <el-table v-loading="loading" :data="tableData" style="width: 100%">
-        <el-table-column label="时间" width="165">
+        <!-- 所有内容列都用 min-width，多余宽度按比例分散到各列，避免单列被拉出大片空白 -->
+        <el-table-column label="时间" min-width="170">
           <template #default="{ row }">{{ row.create_time ?? '-' }}</template>
         </el-table-column>
-        <el-table-column label="用户" width="120">
+        <el-table-column label="用户" min-width="110">
           <template #default="{ row }">
             <div>{{ row.user_name }}</div>
             <div class="sub-text">{{ row.username }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="90">
+        <el-table-column label="状态" min-width="80" align="center">
           <template #default="{ row }">
             <el-tag :type="statusType(row.status)">{{ statusText(row.status) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="Token" min-width="180">
+        <el-table-column label="Token" min-width="190">
           <template #default="{ row }">
             <div>总计 {{ row.total_tokens }}</div>
             <div class="sub-text">输入 {{ row.input_tokens }} / 输出 {{ row.output_tokens }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="耗时" width="130">
+        <el-table-column label="耗时" min-width="120" align="center">
           <template #default="{ row }">
             <div>首字 {{ formatMs(row.first_token_ms) }}</div>
             <div class="sub-text">总 {{ formatMs(row.duration_ms) }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="调用" width="110">
+        <el-table-column label="调用" min-width="110" align="center">
           <template #default="{ row }">
             <div>模型 {{ row.llm_call_count }} 次</div>
             <div class="sub-text">工具 {{ row.tool_call_count }} 次</div>
           </template>
         </el-table-column>
-        <el-table-column label="预估费用" width="120">
+        <el-table-column label="预估费用" min-width="100" align="right">
           <template #default="{ row }">
             {{ formatCost(row.estimated_cost) }}
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="90" fixed="right">
+        <el-table-column label="操作" width="90" fixed="right" align="center">
           <template #default="{ row }">
             <el-button type="primary" text bg @click="handleDetail(row)">详情</el-button>
           </template>
@@ -264,6 +269,44 @@ const formatCost = (value: number | null | undefined): string => {
   if (value === null || value === undefined) return '-'
   return `$${value.toFixed(6).replace(/\.?0+$/, '')}`
 }
+
+const startOfToday = (): Date => {
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  return today
+}
+
+const shiftDays = (days: number): Date => {
+  const date = startOfToday()
+  date.setDate(date.getDate() + days)
+  return date
+}
+
+/** 用量流水只记录已发生的调用，未来日期不可选 */
+const disableFutureDate = (date: Date): boolean => date.getTime() > startOfToday().getTime()
+
+const dateShortcuts = [
+  { text: '今天', value: () => [startOfToday(), startOfToday()] },
+  { text: '近 7 天', value: () => [shiftDays(-6), startOfToday()] },
+  { text: '近 30 天', value: () => [shiftDays(-29), startOfToday()] },
+  {
+    text: '本月',
+    value: () => {
+      const today = startOfToday()
+      return [new Date(today.getFullYear(), today.getMonth(), 1), today]
+    },
+  },
+  {
+    text: '上月',
+    value: () => {
+      const today = startOfToday()
+      return [
+        new Date(today.getFullYear(), today.getMonth() - 1, 1),
+        new Date(today.getFullYear(), today.getMonth(), 0),
+      ]
+    },
+  },
+]
 
 const loading = ref(false)
 const tableData = ref<AiUsageLogInfo[]>([])
@@ -458,7 +501,11 @@ onMounted(() => {
 }
 
 .date-picker {
-  width: 260px;
+  width: 280px;
+}
+
+.date-picker :deep(.el-range-input) {
+  font-variant-numeric: tabular-nums;
 }
 
 .filter-input {

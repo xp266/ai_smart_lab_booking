@@ -1,48 +1,54 @@
 <template>
-  <div class="auth-page">
-    <div class="auth-card">
-      <h1 class="auth-title">注册账号</h1>
-      <p class="auth-subtitle">创建账号以使用实验室预约系统</p>
+  <div class="auth-card">
+    <div class="auth-brand">
+      <img class="auth-logo" src="/logo.png" alt="实验室智能预约系统" />
+    </div>
+    <h1 class="auth-title">注册账号</h1>
+    <p class="auth-subtitle">创建账号以使用实验室预约系统</p>
 
-      <el-form ref="formRef" :model="form" :rules="rules" size="large" @keyup.enter="handleSubmit">
-        <el-form-item prop="username">
-          <el-input v-model="form.username" placeholder="请输入用户名" :prefix-icon="User" clearable />
-        </el-form-item>
-        <el-form-item prop="name">
-          <el-input v-model="form.name" placeholder="请输入姓名" :prefix-icon="Postcard" clearable />
-        </el-form-item>
-        <el-form-item prop="email">
-          <el-input v-model="form.email" placeholder="请输入邮箱" :prefix-icon="Message" clearable />
-        </el-form-item>
-        <el-form-item prop="password">
-          <el-input
-            v-model="form.password"
-            type="password"
-            placeholder="请输入密码"
-            :prefix-icon="Lock"
-            show-password
-          />
-        </el-form-item>
-        <el-form-item prop="confirmPassword">
-          <el-input
-            v-model="form.confirmPassword"
-            type="password"
-            placeholder="请再次输入密码"
-            :prefix-icon="Lock"
-            show-password
-          />
-        </el-form-item>
-        <el-form-item>
-          <el-button type="primary" class="auth-submit" :loading="loading" @click="handleSubmit">
-            注册
-          </el-button>
-        </el-form-item>
-      </el-form>
+    <el-form ref="formRef" :model="form" :rules="rules" size="large" @keyup.enter="handleSubmit">
+      <el-form-item prop="username">
+        <el-input
+          v-model="form.username"
+          placeholder="请输入用户名"
+          :prefix-icon="User"
+          clearable
+        />
+      </el-form-item>
+      <el-form-item prop="name">
+        <el-input v-model="form.name" placeholder="请输入姓名" :prefix-icon="Postcard" clearable />
+      </el-form-item>
+      <el-form-item prop="email">
+        <el-input v-model="form.email" placeholder="请输入邮箱" :prefix-icon="Message" clearable />
+      </el-form-item>
+      <el-form-item prop="password">
+        <el-input
+          v-model="form.password"
+          type="password"
+          placeholder="请输入密码"
+          :prefix-icon="Lock"
+          show-password
+        />
+      </el-form-item>
+      <el-form-item prop="confirmPassword">
+        <el-input
+          v-model="form.confirmPassword"
+          type="password"
+          placeholder="请再次输入密码"
+          :prefix-icon="Lock"
+          show-password
+        />
+      </el-form-item>
+      <el-form-item>
+        <el-button type="primary" class="auth-submit" :loading="loading" @click="handleSubmit">
+          注册
+        </el-button>
+      </el-form-item>
+    </el-form>
 
-      <div class="auth-footer">
-        <span>已有账号？</span>
-        <router-link class="auth-link" to="/login">登录</router-link>
-      </div>
+    <div class="auth-footer">
+      <span>已有账号？</span>
+      <router-link class="auth-link" to="/login">去登录</router-link>
     </div>
   </div>
 </template>
@@ -55,7 +61,6 @@ import { Lock, Message, Postcard, User } from '@element-plus/icons-vue'
 
 import { showApiError } from '@/api/request'
 import { useUserStore } from '@/stores/user'
-import '@/assets/auth.css'
 
 const router = useRouter()
 const userStore = useUserStore()
