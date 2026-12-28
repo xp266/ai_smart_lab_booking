@@ -53,20 +53,132 @@
               class="message-row"
               :class="item.role === 'user' ? 'message-row-user' : ''"
             >
-              <div class="message-block" :class="item.reservationForm ? 'message-block-wide' : ''">
+              <div
+                class="message-block"
+                :class="{
+                  'message-block-wide': item.reservationForm || hasProcessPanel(item),
+                }"
+              >
+                <template v-if="item.role === 'assistant'">
+                  <div v-if="hasProcessPanel(item)" class="process-panel">
+                    <!-- 外层一行摘要：未展开时所有思考/工具合并成这一行 -->
+                    <button
+                      type="button"
+                      class="process-header process-overview"
+                      @click="item.processOpen = !item.processOpen"
+                    >
+                      <el-icon v-if="isProcessActive(item)" class="is-loading process-spinner">
+                        <Loading />
+                      </el-icon>
+                      <el-icon v-else class="process-icon"><Operation /></el-icon>
+                      <span class="process-summary">{{ processSummary(item) }}</span>
+                      <el-icon
+                        class="process-arrow"
+                        :class="{ 'process-arrow-open': item.processOpen }"
+                      >
+                        <ArrowDown />
+                      </el-icon>
+                    </button>
+
+                    <!-- 展开后按真实发生顺序列出每一步，单步还能继续展开详情 -->
+                    <div v-show="item.processOpen" class="process-list">
+                      <div
+                        v-for="(block, blockIndex) in item.timeline || []"
+                        :key="blockIndex"
+                        class="process-block"
+                      >
+                        <template v-if="block.type === 'thinking'">
+                          <button
+                            type="button"
+                            class="process-header process-sub-header"
+                            @click="toggleBlock(block)"
+                          >
+                            <el-icon
+                              v-if="isBlockThinkingActive(item, blockIndex)"
+                              class="is-loading process-spinner"
+                            >
+                              <Loading />
+                            </el-icon>
+                            <el-icon v-else class="process-icon"><Opportunity /></el-icon>
+                            <span class="process-summary">
+                              {{ isBlockThinkingActive(item, blockIndex) ? '正在思考…' : '思考' }}
+                            </span>
+                            <el-icon
+                              class="process-arrow"
+                              :class="{ 'process-arrow-open': block.open }"
+                            >
+                              <ArrowDown />
+                            </el-icon>
+                          </button>
+                          <div v-show="block.open" class="process-collapse-body">
+                            <div class="process-thinking">{{ block.content }}</div>
+                          </div>
+                        </template>
+                        <template v-else>
+                          <button
+                            type="button"
+                            class="process-header process-sub-header"
+                            @click="toggleBlock(block)"
+                          >
+                            <el-icon
+                              v-if="block.status === 'running'"
+                              class="is-loading process-spinner"
+                            >
+                              <Loading />
+                            </el-icon>
+                            <el-icon v-else class="process-icon"><Operation /></el-icon>
+                            <span class="process-summary">
+                              {{ block.status === 'running' ? `正在${block.label}…` : block.label }}
+                            </span>
+                            <span v-if="block.durationMs != null" class="process-tool-time">
+                              {{ formatDuration(block.durationMs) }}
+                            </span>
+                            <el-icon
+                              class="process-arrow"
+                              :class="{ 'process-arrow-open': block.open }"
+                            >
+                              <ArrowDown />
+                            </el-icon>
+                          </button>
+                          <div v-show="block.open" class="process-collapse-body">
+                            <div v-if="block.arguments" class="process-tool-detail">
+                              <span class="process-tool-detail-label">入参：</span
+                              >{{ formatJsonText(block.arguments) }}
+                            </div>
+                            <div v-if="block.preview" class="process-tool-detail">
+                              <span class="process-tool-detail-label">结果：</span
+                              >{{ formatJsonText(block.preview) }}
+                            </div>
+                            <div
+                              v-if="!block.arguments && !block.preview"
+                              class="process-tool-detail"
+                            >
+                              {{ block.status === 'running' ? '工具执行中…' : '无详细内容' }}
+                            </div>
+                          </div>
+                        </template>
+                      </div>
+                    </div>
+                  </div>
+                </template>
                 <div
                   class="message-bubble"
                   :class="item.role === 'user' ? 'message-bubble-user' : ''"
                 >
                   <template v-if="item.role === 'assistant'">
-                    <div v-if="item.statusText" class="message-status">
-                      {{ item.statusText }}
-                    </div>
-                    <div v-if="item.steps && item.steps.length" class="message-steps">
-                      <div v-for="(step, i) in item.steps" :key="i">· {{ step }}</div>
-                    </div>
                     <div v-if="item.failed" class="message-error">
-                      {{ item.errorMessage || '本次回复失败' }}
+                      <span>{{ item.errorMessage || '本次回复失败' }}</span>
+                      <el-button
+                        v-if="item.retryText && !loading"
+                        class="retry-button"
+                        link
+                        type="primary"
+                        size="small"
+                        :icon="Refresh"
+                        @click="handleRetry(item)"
+                      >
+                        重试
+                      </el-button>
                     </div>
                   </template>
                   <div class="message-content" v-html="renderMarkdown(item.content)"></div>
@@ -113,7 +225,17 @@
 <script setup lang="ts">
 import { nextTick, onActivated, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Delete, Expand, Fold, Plus } from '@element-plus/icons-vue'
+import {
+  ArrowDown,
+  Delete,
+  Expand,
+  Fold,
+  Loading,
+  Operation,
+  Opportunity,
+  Plus,
+  Refresh,
+} from '@element-plus/icons-vue'
 
 import ReservationFormCard from '@/components/ReservationFormCard.vue'
 import ReservationFormEditDialog from '@/components/ReservationFormEditDialog.vue'
@@ -128,6 +250,7 @@ import { showApiError } from '@/api/request'
 import type {
   ConversationInfo,
   ConversationMessage,
+  ProcessTimelineBlock,
   ReservationFormEditPayload,
   ReservationFormInfo,
   ToolCallDetail,
@@ -137,16 +260,50 @@ import { renderMarkdown } from '@/utils/markdown'
 // 与布局里的 keep-alive include 对应，用于切换页面后保留当前会话
 defineOptions({ name: 'AIChat' })
 
-/** 页面上展示的消息，statusText/steps 只用于展示过程，不会发给后端 */
+/** 页面上的一个过程块：一段思考或一次工具调用，各自独立折叠 */
+interface ProcessBlockUi {
+  type: 'thinking' | 'tool'
+  content?: string
+  name?: string
+  label?: string
+  status?: 'running' | 'done'
+  arguments?: string
+  preview?: string
+  durationMs?: number | null
+  sources?: string[]
+  open: boolean
+}
+
+/** 页面上展示的消息，timeline/statusText 只用于展示过程，不会发给后端 */
 interface ChatUiMessage {
   role: 'user' | 'assistant'
   content: string
+  /** 按「思考→工具→思考→…」真实发生顺序排列的过程块 */
+  timeline?: ProcessBlockUi[]
   statusText?: string
-  steps?: string[]
+  /** 是否正在流式生成 */
+  running?: boolean
+  /** 正在输出思考内容的块下标，-1 表示当前没有思考块在输出 */
+  activeThinkingBlock?: number
+  /** 整个思考/工具过程是否展开，默认收起为一行 */
+  processOpen?: boolean
   failed?: boolean
   errorMessage?: string
+  /** 后端保存的助手消息 ID，失败重试时用来清理旧失败记录 */
+  messageId?: number
+  /** 重试时重新发送的原始内容 */
+  retryText?: string
+  /** 重试时原卡片 ID（编辑卡片触发的那轮对话） */
+  retrySourceFormId?: number
   /** AI 生成的预约确认卡片，只有带卡片的助手消息才有 */
   reservationForm?: ReservationFormInfo
+}
+
+/** 发送消息时的控制参数，重试复用已有用户消息气泡 */
+interface SendMessageOptions {
+  appendUser?: boolean
+  retry?: boolean
+  retryMessageId?: number
 }
 
 const WELCOME_CONTENT =
@@ -178,16 +335,59 @@ const resetMessages = (): void => {
   messages.value = [{ role: 'assistant', content: WELCOME_CONTENT }]
 }
 
-const formatToolSteps = (toolCalls: ToolCallDetail[] | null | undefined): string[] => {
-  if (!toolCalls || toolCalls.length === 0) return []
-  return toolCalls.map((item) => `调用：${item.label || item.name}`)
+const toTimelineBlockUi = (block: ProcessTimelineBlock): ProcessBlockUi =>
+  block.type === 'thinking'
+    ? { type: 'thinking', content: block.content, open: false }
+    : {
+        type: 'tool',
+        name: block.name,
+        label: block.label || block.name,
+        status: 'done',
+        arguments: block.arguments || undefined,
+        preview: block.preview || undefined,
+        durationMs: block.duration_ms ?? null,
+        sources: block.sources ?? [],
+        open: false,
+      }
+
+/** 旧数据没有 timeline 字段时的兼容回放：思考在前、工具列表在后 */
+const buildLegacyTimeline = (
+  thinking: string | null | undefined,
+  toolCalls: ToolCallDetail[] | null | undefined,
+): ProcessBlockUi[] => {
+  const blocks: ProcessBlockUi[] = []
+  if (thinking && thinking.trim()) {
+    blocks.push({ type: 'thinking', content: thinking, open: false })
+  }
+  for (const item of toolCalls ?? []) {
+    blocks.push({
+      type: 'tool',
+      name: item.name,
+      label: item.label || item.name,
+      status: 'done',
+      arguments: item.arguments || undefined,
+      preview: item.preview || undefined,
+      durationMs: item.duration_ms ?? null,
+      sources: item.sources ?? [],
+      open: false,
+    })
+  }
+  return blocks
 }
 
 /** 把后端消息转成页面展示结构，历史回放和提交后追加共用 */
 const toUiMessage = (item: ConversationMessage): ChatUiMessage => ({
   role: item.role,
   content: item.content,
-  steps: item.role === 'assistant' ? formatToolSteps(item.tool_calls) : undefined,
+  timeline:
+    item.role === 'assistant'
+      ? item.timeline && item.timeline.length
+        ? item.timeline.map(toTimelineBlockUi)
+        : buildLegacyTimeline(item.thinking, item.tool_calls)
+      : undefined,
+  running: false,
+  activeThinkingBlock: -1,
+  processOpen: false,
   failed: item.role === 'assistant' && item.status !== 1,
   errorMessage:
     item.status === 2
@@ -197,6 +397,74 @@ const toUiMessage = (item: ConversationMessage): ChatUiMessage => ({
         : undefined,
   reservationForm: item.reservation_form ?? undefined,
 })
+
+/** 历史消息转换，最后一条失败回复可结合上一条用户消息支持重试 */
+const toUiMessages = (rows: ConversationMessage[]): ChatUiMessage[] => {
+  const result = rows.map((item) => toUiMessage(item))
+  const lastIndex = result.length - 1
+  const last = result[lastIndex]
+  if (last && last.role === 'assistant' && last.failed) {
+    const previousUser = result
+      .slice(0, lastIndex)
+      .reverse()
+      .find((item) => item.role === 'user')
+    if (previousUser) {
+      last.retryText = previousUser.content
+      const lastRow = rows[lastIndex]
+      if (lastRow) last.messageId = lastRow.id
+    }
+  }
+  return result
+}
+
+/** 是否展示过程区：有时间线块，或正在等待首个思考/工具块时展示 */
+const hasProcessPanel = (item: ChatUiMessage): boolean =>
+  Boolean(item.timeline && item.timeline.length) || showPlaceholderBlock(item)
+
+/** 仅在本轮刚开始、还没收到思考/工具/回答时显示占位行，不产生空的思考折叠框 */
+const showPlaceholderBlock = (item: ChatUiMessage): boolean =>
+  Boolean(item.running && !(item.timeline && item.timeline.length) && !item.content)
+
+/** 只有当前正在输出思考文本的那个思考块显示转圈，后续块开始后前一个就停止 */
+const isBlockThinkingActive = (item: ChatUiMessage, blockIndex: number): boolean =>
+  Boolean(item.running && item.activeThinkingBlock === blockIndex)
+
+/** 过程区整体是否仍在进行中（控制外层一行的转圈图标） */
+const isProcessActive = (item: ChatUiMessage): boolean =>
+  Boolean(
+    item.running &&
+    (showPlaceholderBlock(item) ||
+      item.activeThinkingBlock !== -1 ||
+      item.timeline?.some((block) => block.type === 'tool' && block.status === 'running')),
+  )
+
+/** 收起时的一行摘要：按顺序合并所有块，超出宽度单行省略 */
+const processSummary = (item: ChatUiMessage): string => {
+  const parts = (item.timeline ?? []).map((block) =>
+    block.type === 'thinking' ? '思考' : block.label || block.name || '工具',
+  )
+  if (parts.length) return parts.join(' → ')
+  if (item.running) return item.statusText || '正在思考…'
+  return '思考'
+}
+
+const toggleBlock = (block: ProcessBlockUi): void => {
+  block.open = !block.open
+}
+
+/** 工具入参/结果若是 JSON 则格式化缩进，配合 pre-wrap 完整换行展示 */
+const formatJsonText = (text: string): string => {
+  const trimmed = text.trim()
+  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return text
+  try {
+    return JSON.stringify(JSON.parse(trimmed), null, 2)
+  } catch {
+    return text
+  }
+}
+
+const formatDuration = (durationMs: number): string =>
+  durationMs >= 1000 ? `${(durationMs / 1000).toFixed(1)}s` : `${durationMs}ms`
 
 const loadConversations = async (): Promise<void> => {
   conversationLoading.value = true
@@ -213,7 +481,7 @@ const loadConversations = async (): Promise<void> => {
 const loadConversationMessages = async (conversationId: number): Promise<void> => {
   try {
     const rows = await getConversationMessagesApi(conversationId)
-    messages.value = rows.map(toUiMessage)
+    messages.value = toUiMessages(rows)
     scrollToBottom()
   } catch (error) {
     showApiError(error)
@@ -268,18 +536,29 @@ const expireLocalForm = (formId: number): void => {
 }
 
 /** 发送一条消息并消费 SSE 事件，sourceFormId 用于编辑卡片后重新生成 */
-const sendMessage = async (text: string, sourceFormId?: number): Promise<void> => {
+const sendMessage = async (
+  text: string,
+  sourceFormId?: number,
+  options: SendMessageOptions = {},
+): Promise<void> => {
   if (!text || loading.value) return
 
-  messages.value.push({ role: 'user', content: text })
+  if (options.appendUser !== false) {
+    messages.value.push({ role: 'user', content: text })
+  }
   loading.value = true
 
   // 必须用 reactive：普通对象 push 后再改字段，视图可能不更新
   const assistant = reactive<ChatUiMessage>({
     role: 'assistant',
     content: '',
+    timeline: [],
     statusText: '正在思考…',
-    steps: [],
+    running: true,
+    activeThinkingBlock: -1,
+    processOpen: false,
+    retryText: text,
+    retrySourceFormId: sourceFormId,
   })
   messages.value.push(assistant)
   scrollToBottom()
@@ -292,16 +571,83 @@ const sendMessage = async (text: string, sourceFormId?: number): Promise<void> =
           currentConversationId.value = evt.conversation_id
         } else if (evt.type === 'status') {
           assistant.statusText = evt.message || '正在思考…'
+        } else if (evt.type === 'thinking') {
+          const list = assistant.timeline ?? []
+          let index = evt.block ?? list.length - 1
+          const target = index >= 0 ? list[index] : undefined
+          if (!target || target.type !== 'thinking') {
+            list.push({ type: 'thinking', content: '', open: false })
+            index = list.length - 1
+          }
+          const block = list[index]
+          if (block && block.type === 'thinking') {
+            block.content = (block.content ?? '') + (evt.content || '')
+          }
+          assistant.timeline = list
+          assistant.activeThinkingBlock = index
+          assistant.statusText = ''
         } else if (evt.type === 'tool_start') {
           const label = evt.label || evt.name || '工具'
-          assistant.statusText = `正在${label}…`
-          assistant.steps = [...(assistant.steps ?? []), `开始：${label}`]
+          assistant.statusText = ''
+          assistant.activeThinkingBlock = -1
+          const list = assistant.timeline ?? []
+          list.push({
+            type: 'tool',
+            name: evt.name,
+            label,
+            status: 'running',
+            arguments: evt.arguments || undefined,
+            open: false,
+          })
+          assistant.timeline = list
         } else if (evt.type === 'tool_end') {
           const label = evt.label || evt.name || '工具'
-          assistant.statusText = `${label}完成`
-          assistant.steps = [...(assistant.steps ?? []), `完成：${label}`]
+          assistant.statusText = ''
+          assistant.activeThinkingBlock = -1
+          const list = [...(assistant.timeline ?? [])]
+          // 优先用后端传来的时间线块下标精确匹配，兼容并行同名工具调用
+          let matchedIndex = evt.block ?? -1
+          const candidate = matchedIndex >= 0 ? list[matchedIndex] : undefined
+          if (!candidate || candidate.type !== 'tool') {
+            matchedIndex = -1
+            for (let i = list.length - 1; i >= 0; i -= 1) {
+              const item = list[i]
+              if (
+                item &&
+                item.type === 'tool' &&
+                item.name === evt.name &&
+                item.status === 'running'
+              ) {
+                matchedIndex = i
+                break
+              }
+            }
+          }
+          const matched = matchedIndex >= 0 ? list[matchedIndex] : undefined
+          if (matched && matched.type === 'tool') {
+            list[matchedIndex] = {
+              ...matched,
+              status: 'done',
+              preview: evt.preview || undefined,
+              durationMs: evt.duration_ms ?? null,
+              sources: evt.sources ?? matched.sources,
+            }
+          } else {
+            list.push({
+              type: 'tool',
+              name: evt.name,
+              label,
+              status: 'done',
+              preview: evt.preview || undefined,
+              durationMs: evt.duration_ms ?? null,
+              sources: evt.sources,
+              open: false,
+            })
+          }
+          assistant.timeline = list
         } else if (evt.type === 'token') {
           assistant.content += evt.content || ''
+          assistant.activeThinkingBlock = -1
           assistant.statusText = ''
         } else if (evt.type === 'reservation_form') {
           // 只有新卡片成功生成时旧卡片才失效，生成失败时旧卡片仍可提交
@@ -309,10 +655,12 @@ const sendMessage = async (text: string, sourceFormId?: number): Promise<void> =
           assistant.reservationForm = evt.form
         } else if (evt.type === 'done') {
           assistant.statusText = ''
+          if (evt.message_id) assistant.messageId = evt.message_id
         } else if (evt.type === 'error') {
           assistant.statusText = ''
           assistant.failed = true
           assistant.errorMessage = evt.message || '请求失败'
+          if (evt.message_id) assistant.messageId = evt.message_id
           if (!assistant.content) {
             assistant.content = evt.message || '请求失败'
           }
@@ -320,8 +668,12 @@ const sendMessage = async (text: string, sourceFormId?: number): Promise<void> =
         }
         scrollToBottom()
       },
-      currentConversationId.value,
-      sourceFormId,
+      {
+        conversationId: currentConversationId.value,
+        sourceFormId,
+        retry: options.retry,
+        retryMessageId: options.retryMessageId,
+      },
     )
   } catch (error) {
     assistant.statusText = ''
@@ -334,11 +686,34 @@ const sendMessage = async (text: string, sourceFormId?: number): Promise<void> =
     ElMessage.error(message)
   } finally {
     loading.value = false
+    assistant.running = false
     assistant.statusText = ''
+    assistant.activeThinkingBlock = -1
+    if (assistant.timeline) {
+      assistant.timeline = assistant.timeline.map((block) =>
+        block.type === 'tool' && block.status === 'running' ? { ...block, status: 'done' } : block,
+      )
+    }
     scrollToBottom()
     // 刷新会话列表，新会话出现在最前，标题与消息数同步更新
     void loadConversations()
   }
+}
+
+/** 失败重试：替换失败的气泡并重发同一轮内容，不重复追加用户消息 */
+const handleRetry = async (message: ChatUiMessage): Promise<void> => {
+  if (loading.value || !message.retryText) return
+  const index = messages.value.indexOf(message)
+  if (index === -1) return
+  const text = message.retryText
+  const sourceFormId = message.retrySourceFormId
+  const retryMessageId = message.messageId
+  messages.value.splice(index, 1)
+  await sendMessage(text, sourceFormId, {
+    appendUser: false,
+    retry: currentConversationId.value !== null,
+    retryMessageId,
+  })
 }
 
 const handleSend = async (): Promise<void> => {
@@ -595,6 +970,7 @@ onActivated(() => {
 }
 
 .message-block-wide {
+  width: min(680px, 82%);
   max-width: 82%;
 }
 
@@ -614,23 +990,140 @@ onActivated(() => {
   color: #ffffff;
 }
 
-.message-status {
-  margin-bottom: 6px;
+.process-panel {
+  width: 100%;
+  min-width: 260px;
+  max-width: 100%;
+  /* 抵消 .message-block 的 8px gap，让过程框与正文之间只留 4px */
+  margin-bottom: -4px;
+  background-color: #f5f7fa;
+  border-radius: 6px;
   font-size: 12px;
+  color: #909399;
+  overflow: hidden;
+}
+
+.process-overview {
+  min-height: 30px;
+}
+
+.process-list {
+  border-top: 1px solid #ebeef5;
+}
+
+.process-block + .process-block {
+  border-top: 1px solid #ebeef5;
+}
+
+.process-sub-header {
+  padding-left: 12px;
+}
+
+.process-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.process-header:hover {
+  background-color: #ecf0f5;
+}
+
+.process-spinner {
+  flex-shrink: 0;
+  color: #409eff;
+  animation: process-spin 1s linear infinite;
+}
+
+@keyframes process-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.process-icon {
+  flex-shrink: 0;
   color: #909399;
 }
 
-.message-steps {
-  margin-bottom: 8px;
-  font-size: 12px;
+.process-summary {
+  flex: 1;
+  min-width: 0;
+  color: #606266;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.process-arrow {
+  flex-shrink: 0;
+  color: #c0c4cc;
+  transition: transform 0.2s ease;
+}
+
+.process-arrow-open {
+  transform: rotate(180deg);
+}
+
+.process-collapse-body {
+  padding: 6px 10px 10px 28px;
+  border-top: 1px dashed #e4e7ed;
+}
+
+.process-thinking {
+  max-height: 240px;
+  overflow-y: auto;
+  color: #606266;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.process-tool-time {
+  flex-shrink: 0;
+  color: #c0c4cc;
+}
+
+.process-tool-detail {
+  margin-top: 2px;
+  color: #606266;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.process-tool-detail-label {
   color: #909399;
-  line-height: 1.5;
 }
 
 .message-error {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
   margin-bottom: 6px;
   font-size: 12px;
   color: #f56c6c;
+}
+
+.retry-button {
+  padding: 0;
+  height: auto;
 }
 
 /* v-html 内容不走 scoped 选择器，用 :deep 让 markdown 段落间距生效 */

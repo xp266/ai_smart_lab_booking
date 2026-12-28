@@ -10,12 +10,21 @@ import type {
 
 const STREAM_URL = '/api/ai/chat/stream'
 
+/** 流式对话的可选参数 */
+export interface ChatStreamOptions {
+  conversationId?: number | null
+  sourceFormId?: number | null
+  /** 重试失败回复时不再让后端重复保存用户消息 */
+  retry?: boolean
+  /** 重试时指向原失败助手消息，后端会清理该失败记录 */
+  retryMessageId?: number | null
+}
+
 /** AI 流式对话：服务端按会话保存历史，onEvent 每收到一条 SSE 事件回调一次 */
 export const chatStreamApi = async (
   content: string,
   onEvent: (event: ChatStreamEvent) => void,
-  conversationId?: number | null,
-  sourceFormId?: number | null,
+  options: ChatStreamOptions = {},
 ): Promise<void> => {
   const token = getToken()
   const res = await fetch(STREAM_URL, {
@@ -28,8 +37,10 @@ export const chatStreamApi = async (
     },
     body: JSON.stringify({
       content,
-      ...(conversationId ? { conversation_id: conversationId } : {}),
-      ...(sourceFormId ? { source_form_id: sourceFormId } : {}),
+      ...(options.conversationId ? { conversation_id: options.conversationId } : {}),
+      ...(options.sourceFormId ? { source_form_id: options.sourceFormId } : {}),
+      ...(options.retry ? { retry: true } : {}),
+      ...(options.retryMessageId ? { retry_message_id: options.retryMessageId } : {}),
     }),
   })
 
