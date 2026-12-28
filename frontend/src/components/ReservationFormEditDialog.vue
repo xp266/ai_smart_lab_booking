@@ -77,7 +77,8 @@
         <el-input
           v-model="editForm.remark"
           type="textarea"
-          maxlength="255"
+          maxlength="2000"
+          :autosize="{ minRows: 4, maxRows: 10 }"
           show-word-limit
           placeholder="请填写预约理由/用途（必填）"
         />
@@ -170,7 +171,7 @@ const rules: FormRules<EditFormModel> = {
       message: '请填写预约理由/用途',
       trigger: 'blur',
     },
-    { max: 255, message: '备注不能超过 255 个字符', trigger: 'blur' },
+    { max: 2000, message: '备注不能超过 2000 个字符', trigger: 'blur' },
   ],
 }
 

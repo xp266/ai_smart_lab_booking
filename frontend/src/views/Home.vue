@@ -56,7 +56,16 @@
         </div>
 
         <div v-loading="loading" class="recent-list">
-          <div v-for="item in recentReservations" :key="item.id" class="recent-item">
+          <div
+            v-for="item in recentReservations"
+            :key="item.id"
+            class="recent-item"
+            role="button"
+            tabindex="0"
+            @click="openReservation(item.id)"
+            @keydown.enter="openReservation(item.id)"
+            @keydown.space.prevent="openReservation(item.id)"
+          >
             <div class="recent-main">
               <div class="recent-title">
                 {{ item.lab_name || '实验室' }}
@@ -105,6 +114,10 @@
         </div>
       </section>
     </div>
+    <ReservationDetailDialog
+      v-model:visible="detailVisible"
+      :reservation-id="selectedReservationId"
+    />
   </div>
 </template>
 
@@ -129,6 +142,7 @@ import { getLabPageListApi } from '@/api/lab'
 import { getReservationPageListApi } from '@/api/reservation'
 import type { ReservationInfo } from '@/api/types'
 import { getUserPageListApi } from '@/api/user'
+import ReservationDetailDialog from '@/components/ReservationDetailDialog.vue'
 import { useUserStore } from '@/stores/user'
 
 type TagType = 'primary' | 'success' | 'info' | 'warning' | 'danger'
@@ -160,6 +174,12 @@ const reservationTotal = ref<number | string>('-')
 const pendingTotal = ref<number | string>('-')
 const userTotal = ref<number | string>('-')
 const recentReservations = ref<ReservationInfo[]>([])
+const detailVisible = ref(false)
+const selectedReservationId = ref<number | null>(null)
+const openReservation = (id: number): void => {
+  selectedReservationId.value = id
+  detailVisible.value = true
+}
 
 const isAdmin = computed(() => userStore.user?.role === 'admin')
 const roleLabel = computed(() => (isAdmin.value ? '管理员' : '学生'))
@@ -382,6 +402,17 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+.recent-item[role='button'] {
+  cursor: pointer;
+}
+
+.recent-item[role='button']:hover,
+.recent-item[role='button']:focus-visible {
+  background: var(--el-fill-color-light);
+  outline: 2px solid var(--el-color-primary-light-5);
+  outline-offset: 2px;
+}
+
 .home-page {
   display: flex;
   flex-direction: column;

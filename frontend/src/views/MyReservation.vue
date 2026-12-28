@@ -22,7 +22,14 @@
         <el-button type="primary" @click="handleSearch">查询</el-button>
       </div>
 
-      <el-table v-loading="loading" :data="tableData" style="width: 100%">
+      <el-table
+        v-loading="loading"
+        :data="tableData"
+        row-key="id"
+        row-class-name="reservation-row"
+        style="width: 100%"
+        @row-click="openDetails"
+      >
         <el-table-column prop="lab_name" label="实验室" min-width="140">
           <template #default="{ row }">{{ row.lab_name ?? '-' }}</template>
         </el-table-column>
@@ -38,7 +45,7 @@
         <el-table-column label="预约时段" width="130">
           <template #default="{ row }">{{ row.start_time }} - {{ row.end_time }}</template>
         </el-table-column>
-        <el-table-column label="备注" min-width="140">
+        <el-table-column label="备注" min-width="140" show-overflow-tooltip>
           <template #default="{ row }">{{ row.remark || '-' }}</template>
         </el-table-column>
         <el-table-column label="预约状态" width="100">
@@ -46,9 +53,23 @@
             <el-tag :type="statusType(row.status)">{{ statusText(row.status) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="100" fixed="right">
+        <el-table-column label="审核理由" min-width="180" show-overflow-tooltip>
           <template #default="{ row }">
-            <el-button v-if="row.status === 0" type="danger" text bg @click="handleCancel(row)">
+            <span :class="{ 'rejected-reason': row.status === 2 }">{{
+              row.audit_reason || '-'
+            }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="170" fixed="right">
+          <template #default="{ row }">
+            <el-button type="primary" text @click.stop="openDetails(row)">详情</el-button>
+            <el-button
+              v-if="row.status === 0"
+              type="danger"
+              text
+              bg
+              @click.stop="handleCancel(row)"
+            >
               取消
             </el-button>
           </template>
@@ -66,6 +87,10 @@
         />
       </div>
     </el-card>
+    <ReservationDetailDialog
+      v-model:visible="detailVisible"
+      :reservation-id="selectedReservationId"
+    />
   </div>
 </template>
 
@@ -76,6 +101,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { cancelReservationApi, getReservationPageListApi } from '@/api/reservation'
 import { showApiError } from '@/api/request'
 import type { ReservationInfo } from '@/api/types'
+import ReservationDetailDialog from '@/components/ReservationDetailDialog.vue'
 
 type TagType = 'primary' | 'success' | 'info' | 'warning' | 'danger'
 
@@ -99,6 +125,12 @@ const statusText = (status: number): string => STATUS_TEXT[status] ?? '-'
 const loading = ref(false)
 const tableData = ref<ReservationInfo[]>([])
 const total = ref(0)
+const detailVisible = ref(false)
+const selectedReservationId = ref<number | null>(null)
+const openDetails = (row: ReservationInfo): void => {
+  selectedReservationId.value = row.id
+  detailVisible.value = true
+}
 
 /** 查询条件，status 为 null 表示不限状态 */
 const params = reactive<{
@@ -170,6 +202,14 @@ onMounted(() => {
 </script>
 
 <style scoped>
+:deep(.reservation-row) {
+  cursor: pointer;
+}
+
+.rejected-reason {
+  color: var(--el-color-danger);
+}
+
 .page-title {
   font-size: 16px;
   font-weight: bold;

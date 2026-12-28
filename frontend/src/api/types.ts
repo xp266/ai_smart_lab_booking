@@ -216,6 +216,9 @@ export interface ReservationInfo {
   start_time: string
   end_time: string
   remark: string | null
+  audit_reason: string | null
+  audited_at: string | null
+  create_time: string | null
   status: number
 }
 
