@@ -369,7 +369,7 @@ const handleEditConfirm = (payload: ReservationFormEditPayload): void => {
     `设备：${equipmentText}`,
     `预约日期：${payload.date}`,
     `预约时段：${payload.start_time}-${payload.end_time}`,
-    `备注：${payload.remark || '无'}`,
+    `备注：${payload.remark}`,
   ].join('\n')
   void sendMessage(content, form.id)
 }
@@ -377,6 +377,12 @@ const handleEditConfirm = (payload: ReservationFormEditPayload): void => {
 const handleConfirmForm = async (message: ChatUiMessage): Promise<void> => {
   const form = message.reservationForm
   if (!form || loading.value || submittingFormId.value !== null) return
+
+  const remark = (form.remark ?? '').trim()
+  if (!remark) {
+    ElMessage.warning('请先编辑卡片填写预约备注（预约理由）后再提交')
+    return
+  }
 
   const target = `${form.lab_name}${form.equipment_name ? ` · ${form.equipment_name}` : ''}`
   try {
@@ -402,7 +408,7 @@ const handleConfirmForm = async (message: ChatUiMessage): Promise<void> => {
       date: form.date,
       start_time: form.start_time,
       end_time: form.end_time,
-      remark: form.remark,
+      remark,
     })
     // 用后端返回的最新卡片替换原卡片状态，再追加确认消息
     const cardMessage = messages.value.find((item) => item.reservationForm?.id === form.id)

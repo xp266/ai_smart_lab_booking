@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class ReservationCreateRequest(BaseModel):
@@ -9,7 +9,19 @@ class ReservationCreateRequest(BaseModel):
     date: str
     start_time: str
     end_time: str
-    remark: str | None = None
+    remark: str = Field(
+        min_length=1,
+        max_length=255,
+        description="预约备注（预约理由/用途），必填",
+    )
+
+    @field_validator("remark", mode="before")
+    @classmethod
+    def _strip_remark(cls, value: object) -> object:
+        """去除首尾空白，空白内容视为未填写"""
+        if isinstance(value, str):
+            return value.strip()
+        return value
 
 
 class ReservationResponse(BaseModel):

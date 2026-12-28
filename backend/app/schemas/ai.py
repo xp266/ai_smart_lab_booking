@@ -68,7 +68,11 @@ class ReservationFormSubmitRequest(BaseModel):
     date: str = Field(min_length=1, max_length=20, description="预约日期 YYYY-MM-DD")
     start_time: str = Field(min_length=1, max_length=20, description="开始时间 HH:MM")
     end_time: str = Field(min_length=1, max_length=20, description="结束时间 HH:MM")
-    remark: str | None = Field(default=None, max_length=255, description="备注")
+    remark: str = Field(
+        min_length=1,
+        max_length=255,
+        description="备注（预约理由/用途），必填",
+    )
 
     @field_validator("date", "start_time", "end_time", mode="before")
     @classmethod
@@ -80,10 +84,10 @@ class ReservationFormSubmitRequest(BaseModel):
 
     @field_validator("remark", mode="before")
     @classmethod
-    def _empty_remark_to_none(cls, value: object) -> object:
-        """备注为空串时转为 None"""
+    def _strip_remark(cls, value: object) -> object:
+        """去除首尾空白，空白内容视为未填写"""
         if isinstance(value, str):
-            return value.strip() or None
+            return value.strip()
         return value
 
 

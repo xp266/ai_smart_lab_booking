@@ -199,7 +199,7 @@ export interface CreateReservationPayload {
   date: string
   start_time: string
   end_time: string
-  remark?: string | null
+  remark: string
 }
 
 /** 对应后端 ReservationResponse，type 由后端按 equipment_id 计算：设备 / 实验室 */
@@ -275,7 +275,7 @@ export interface ReservationFormSubmitPayload {
   date: string
   start_time: string
   end_time: string
-  remark?: string | null
+  remark: string
 }
 
 /** 对应后端 MessageResponse */
@@ -305,7 +305,7 @@ export interface ReservationFormEditPayload {
   date: string
   start_time: string
   end_time: string
-  remark: string | null
+  remark: string
 }
 
 /** AI 流式对话的 SSE 事件 */

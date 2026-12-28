@@ -129,20 +129,33 @@ def build_tools(
         date: Annotated[str, Field(description="预约日期，格式 YYYY-MM-DD")],
         start_time: Annotated[str, Field(description="开始时间，格式 HH:MM")],
         end_time: Annotated[str, Field(description="结束时间，格式 HH:MM")],
+        remark: Annotated[
+            str,
+            Field(
+                description=(
+                    "预约理由/用途（备注），必填。"
+                    "必须是用户明确说明的理由，不能由助手自行编造"
+                )
+            ),
+        ],
         equipment_id: Annotated[
             int | None, Field(description="设备 ID；只预约实验室时留空")
         ] = None,
-        remark: Annotated[str | None, Field(description="备注，可为空")] = None,
     ) -> str:
         """生成预约确认卡片展示给用户确认或编辑，不会直接提交预约"""
         try:
+            remark_text = (remark or "").strip()[:255]
+            if not remark_text:
+                return _error(
+                    "缺少预约备注（预约理由），请先询问用户预约理由后再生成预约卡片"
+                )
             payload = ReservationCreateRequest(
                 lab_id=int(lab_id),
                 equipment_id=int(equipment_id) if equipment_id is not None else None,
                 date=date.strip(),
                 start_time=start_time.strip(),
                 end_time=end_time.strip(),
-                remark=((remark or "").strip()[:255] or None),
+                remark=remark_text,
             )
             async with db_lock:
                 lab, equipment = await reservation_service.validate_reservation(

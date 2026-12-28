@@ -73,8 +73,14 @@
           class="full-width"
         />
       </el-form-item>
-      <el-form-item label="备注">
-        <el-input v-model="editForm.remark" type="textarea" placeholder="请输入备注信息" />
+      <el-form-item label="备注" prop="remark">
+        <el-input
+          v-model="editForm.remark"
+          type="textarea"
+          maxlength="255"
+          show-word-limit
+          placeholder="请填写预约理由/用途（必填）"
+        />
       </el-form-item>
     </el-form>
     <template #footer>
@@ -156,6 +162,15 @@ const rules: FormRules<EditFormModel> = {
   end_time: [
     { required: true, message: '请选择结束时间', trigger: 'change' },
     { validator: validateEndTime, trigger: 'change' },
+  ],
+  remark: [
+    {
+      required: true,
+      whitespace: true,
+      message: '请填写预约理由/用途',
+      trigger: 'blur',
+    },
+    { max: 255, message: '备注不能超过 255 个字符', trigger: 'blur' },
   ],
 }
 
@@ -277,7 +292,7 @@ const handleSubmit = async (): Promise<void> => {
     date: editForm.date,
     start_time: editForm.start_time,
     end_time: editForm.end_time,
-    remark: editForm.remark.trim() || null,
+    remark: editForm.remark.trim(),
   })
   emit('update:visible', false)
 }
