@@ -15,7 +15,7 @@
 
 ### 1. 后端
 
-需要 Python 3.10+ 与可用的 MySQL 实例。
+需要 Python 3.11+ 与可用的 MySQL 实例。
 
 ```bash
 cd backend
@@ -32,6 +32,14 @@ pip install -r requirements.txt
 copy .env.example .env          # Windows
 # cp .env.example .env          # macOS / Linux
 ```
+
+编辑 `backend/.env`，至少需要填写以下必填项：
+
+| 变量 | 说明 |
+| ---- | ---- |
+| `DATABASE_URL` | MySQL 连接串|
+| `JWT_SECRET_KEY` | JWT 签名密钥，长度至少 32 位 |
+| `LLM_BASE_URL` / `LLM_MODEL` / `LLM_API_KEY` | 兼容 OpenAI 格式的大模型接口地址、模型名与 API Key |
 
 ```bash
 # 执行数据库迁移，创建表结构
@@ -54,6 +62,14 @@ npm install
 npm run dev
 ```
 
+生产构建与检查命令：
+
+```bash
+npm run build                  # 类型检查并构建到 dist/
+npm run lint                   # oxlint + eslint
+npm run type-check             # vue-tsc 类型检查
+```
+
 ### 3. 访问地址
 
 | 服务     | 地址                       |
@@ -74,6 +90,8 @@ alembic check                              # 检查模型与数据库是否一�
 ruff check app                             # 代码检查
 ruff format app                            # 代码格式化
 ```
+
+> `ruff` 未包含在 `requirements.txt` 中，使用前需单独安装：`pip install ruff`。
 
 ## 项目结构
 
@@ -99,6 +117,7 @@ ai_smart_lab_booking/
 │   ├── uploads/              # 上传文件（已忽略）
 │   ├── alembic.ini           # Alembic 配置
 │   ├── pyproject.toml        # Ruff 配置
+│   ├── requirements.txt      # Python 依赖
 │   └── .env.example          # 环境变量模板
 ├── frontend/                 # Vue 3 前端
 │   ├── src/
