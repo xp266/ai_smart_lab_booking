@@ -36,64 +36,12 @@ class Settings(BaseSettings):
     # RAG 知识库向量模型路径
     KB_MODEL_PATH: str = "BAAI/bge-small-zh-v1.5"
 
-    # 文件上传配置
-    MAX_FILE_SIZE: int = 100 * 1024 * 1024  # 100MB
-    UPLOAD_DIR: Path = BASE_DIR / "uploads"
-    ALLOWED_EXTENSIONS: Annotated[set[str], NoDecode] = {
-        ".jpg",
-        ".jpeg",
-        ".png",
-        ".gif",
-        ".webp",
-        ".pdf",
-        ".doc",
-        ".docx",
-        ".xls",
-        ".xlsx",
-        ".zip",
-    }
-
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
     def _split_cors_origins(cls, value: object) -> object:
         """跨域白名单，逗号分隔和列表"""
         if isinstance(value, str):
             return [item.strip() for item in value.split(",") if item.strip()]
-        return value
-
-    @field_validator("UPLOAD_DIR", mode="after")
-    @classmethod
-    def _resolve_upload_dir(cls, value: Path) -> Path:
-        """相对路径按后端根目录解析，避免受启动目录影响"""
-        return value if value.is_absolute() else BASE_DIR / value
-
-    @field_validator("ALLOWED_EXTENSIONS", mode="before")
-    @classmethod
-    def _parse_allowed_extensions(cls, value: object) -> object:
-        """支持逗号分隔的环境变量，并统一为小写、带点后缀"""
-        if isinstance(value, str):
-            items = value.split(",")
-        elif isinstance(value, (list, tuple, set)):
-            items = value
-        else:
-            return value
-
-        extensions = set()
-        for item in items:
-            extension = str(item).strip().lower()
-            if not extension:
-                continue
-            if not extension.startswith("."):
-                extension = f".{extension}"
-            extensions.add(extension)
-        return extensions
-
-    @field_validator("MAX_FILE_SIZE")
-    @classmethod
-    def _validate_max_file_size(cls, value: int) -> int:
-        """上传文件大小上限必须为正数"""
-        if value <= 0:
-            raise ValueError("MAX_FILE_SIZE 必须大于 0")
         return value
 
     @field_validator("JWT_SECRET_KEY")
