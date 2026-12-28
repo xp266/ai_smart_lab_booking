@@ -18,19 +18,7 @@
 
     <el-card>
       <div class="filter-bar">
-        <el-date-picker
-          v-model="dateRange"
-          type="daterange"
-          value-format="YYYY-MM-DD"
-          range-separator="至"
-          start-placeholder="开始日期"
-          end-placeholder="结束日期"
-          :shortcuts="dateShortcuts"
-          :disabled-date="disableFutureDate"
-          unlink-panels
-          class="date-picker"
-          @change="handleSearch"
-        />
+        <UsageDateFilter v-model="dateRange" @change="handleSearch" />
         <el-input
           v-model="params.user_key_words"
           placeholder="用户账号或姓名"
@@ -228,7 +216,6 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { ElMessage } from 'element-plus'
 import { Search } from '@element-plus/icons-vue'
 
 import {
@@ -240,6 +227,7 @@ import {
 import { showApiError } from '@/api/request'
 import type { AiUsageLogDetail, AiUsageLogInfo, UsageStats } from '@/api/types'
 import { renderMarkdown } from '@/utils/markdown'
+import UsageDateFilter from '@/components/UsageDateFilter.vue'
 
 type TagType = 'primary' | 'success' | 'info' | 'warning' | 'danger'
 
@@ -270,50 +258,12 @@ const formatCost = (value: number | null | undefined): string => {
   return `$${value.toFixed(6).replace(/\.?0+$/, '')}`
 }
 
-const startOfToday = (): Date => {
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  return today
-}
-
-const shiftDays = (days: number): Date => {
-  const date = startOfToday()
-  date.setDate(date.getDate() + days)
-  return date
-}
-
-/** 用量流水只记录已发生的调用，未来日期不可选 */
-const disableFutureDate = (date: Date): boolean => date.getTime() > startOfToday().getTime()
-
-const dateShortcuts = [
-  { text: '今天', value: () => [startOfToday(), startOfToday()] },
-  { text: '近 7 天', value: () => [shiftDays(-6), startOfToday()] },
-  { text: '近 30 天', value: () => [shiftDays(-29), startOfToday()] },
-  {
-    text: '本月',
-    value: () => {
-      const today = startOfToday()
-      return [new Date(today.getFullYear(), today.getMonth(), 1), today]
-    },
-  },
-  {
-    text: '上月',
-    value: () => {
-      const today = startOfToday()
-      return [
-        new Date(today.getFullYear(), today.getMonth() - 1, 1),
-        new Date(today.getFullYear(), today.getMonth(), 0),
-      ]
-    },
-  },
-]
-
 const loading = ref(false)
 const tableData = ref<AiUsageLogInfo[]>([])
 const total = ref(0)
 const modelOptions = ref<string[]>([])
 const stats = ref<UsageStats | null>(null)
-const dateRange = ref<[string, string] | null>(null)
+const dateRange = ref<[string | null, string | null] | null>(null)
 
 const params = reactive<{
   page: number
@@ -365,9 +315,14 @@ const statCards = computed(() => {
   ]
 })
 
+let statsRequest = 0
+let listRequest = 0
+let detailRequest = 0
+
 const loadStats = async (): Promise<void> => {
+  const request = ++statsRequest
   try {
-    stats.value = await getUsageStatsApi({
+    const result = await getUsageStatsApi({
       start_date: dateRange.value?.[0] || undefined,
       end_date: dateRange.value?.[1] || undefined,
       user_key_words: params.user_key_words.trim() || undefined,
@@ -375,7 +330,10 @@ const loadStats = async (): Promise<void> => {
       cache_hit: params.cache_hit ?? undefined,
       model: params.model || undefined,
     })
+    if (request === statsRequest) stats.value = result
   } catch (error) {
+    if (request !== statsRequest) return
+    stats.value = null
     showApiError(error)
   }
 }
@@ -389,6 +347,7 @@ const loadModels = async (): Promise<void> => {
 }
 
 const load = async (): Promise<void> => {
+  const request = ++listRequest
   loading.value = true
   try {
     const result = await getUsagePageListApi({
@@ -401,14 +360,16 @@ const load = async (): Promise<void> => {
       cache_hit: params.cache_hit ?? undefined,
       model: params.model || undefined,
     })
+    if (request !== listRequest) return
     tableData.value = result.list
     total.value = result.total
   } catch (error) {
+    if (request !== listRequest) return
     showApiError(error)
     tableData.value = []
     total.value = 0
   } finally {
-    loading.value = false
+    if (request === listRequest) loading.value = false
   }
 }
 
@@ -439,16 +400,17 @@ const detailLoading = ref(false)
 const detail = ref<AiUsageLogDetail | null>(null)
 
 const handleDetail = async (row: AiUsageLogInfo): Promise<void> => {
+  const request = ++detailRequest
   detailVisible.value = true
   detail.value = null
   detailLoading.value = true
   try {
-    detail.value = await getUsageDetailApi(row.id)
+    const result = await getUsageDetailApi(row.id)
+    if (request === detailRequest) detail.value = result
   } catch (error) {
-    showApiError(error)
-    ElMessage.error('加载详情失败')
+    if (request === detailRequest) showApiError(error)
   } finally {
-    detailLoading.value = false
+    if (request === detailRequest) detailLoading.value = false
   }
 }
 
@@ -498,14 +460,6 @@ onMounted(() => {
   flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 12px;
-}
-
-.date-picker {
-  width: 280px;
-}
-
-.date-picker :deep(.el-range-input) {
-  font-variant-numeric: tabular-nums;
 }
 
 .filter-input {

@@ -122,6 +122,7 @@
 </template>
 
 <script setup lang="ts">
+defineOptions({ name: 'HomeView' })
 import { computed, markRaw, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {

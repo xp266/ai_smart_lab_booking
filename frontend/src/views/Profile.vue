@@ -56,6 +56,7 @@
 </template>
 
 <script setup lang="ts">
+defineOptions({ name: 'ProfileView' })
 import { computed, onMounted, reactive, ref } from 'vue'
 import {
   ElMessage,

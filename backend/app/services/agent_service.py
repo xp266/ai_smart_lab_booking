@@ -197,14 +197,12 @@ def _is_retryable_llm_error(exc: Exception) -> bool:
 
 
 def build_agent(
-    db: AsyncSession,
-    current_user: User,
-    kb_observer: Callable[[str, kb_service.SearchResult], None] | None = None,
     *,
+    kb_observer: Callable[[str, kb_service.SearchResult], None] | None = None,
     stream_counter: Callable[[], int] | None = None,
 ):
-    """构建 LangGraph Agent，工具按请求注入 db 和当前用户"""
-    tools = agent_tools.build_tools(db, current_user, kb_observer=kb_observer)
+    """构建 LangGraph Agent，各工具自行管理数据库会话。"""
+    tools = agent_tools.build_tools(kb_observer=kb_observer)
     llm = ReasoningChatOpenAI(
         api_key=settings.LLM_API_KEY,
         base_url=settings.LLM_BASE_URL,
@@ -473,6 +471,7 @@ async def _finalize_stream(
                     user_id=collector.user_id,
                 )
             await ai_usage_service.save_usage_log(session, collector)
+            await session.commit()
             return (
                 ReservationFormResponse.model_validate(form)
                 if form is not None
@@ -577,7 +576,7 @@ async def _run_agent_stream(
         open_thinking_index = None
         open_thinking_run = None
 
-    async def persist(status: int, error_message: str | None) -> None:
+    async def persist(status: int, error_message: str | None) -> AsyncIterator[dict]:
         """落库助手消息与流水，成功/失败/中断都只执行一次"""
         nonlocal persisted, saved_message_id
         if persisted or collector is None or conversation is None:
@@ -603,6 +602,10 @@ async def _run_agent_stream(
         )
         if form is not None:
             yield {"type": "reservation_form", "form": form.model_dump()}
+        if saved_message_id is None:
+            raise BusinessException(
+                message="回复保存失败，请保留当前页面内容并稍后重试", code=503
+            )
 
     def with_message_id(payload: dict) -> dict:
         """给结束事件附带已保存的助手消息 ID，供前端失败重试使用"""
@@ -663,9 +666,9 @@ async def _run_agent_stream(
             [row.id for row in history_rows if row.role == "assistant"],
         )
         history = _history_to_messages(history_rows, forms_by_message)
+        # 归还连接并分离已加载对象，模型等待期间不保留读取事务。
+        await db.close()
         agent = build_agent(
-            db,
-            current_user,
             kb_observer=on_kb_search,
             stream_counter=lambda: stream_event_count,
         )

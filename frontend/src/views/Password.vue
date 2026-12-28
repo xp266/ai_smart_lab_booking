@@ -50,6 +50,7 @@
 </template>
 
 <script setup lang="ts">
+defineOptions({ name: 'PasswordView' })
 import { reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'

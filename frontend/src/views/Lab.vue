@@ -137,6 +137,7 @@
 </template>
 
 <script setup lang="ts">
+defineOptions({ name: 'LabView' })
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import {
   ElMessage,

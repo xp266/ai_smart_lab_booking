@@ -51,7 +51,9 @@ async def submit_reservation_form(
     )
     try:
         # 先校验，校验失败不修改任何数据，卡片仍可继续编辑
-        lab, equipment = await reservation_service.validate_reservation(db, payload)
+        lab, equipment = await reservation_service.validate_reservation(
+            db, payload, lock_target=True
+        )
         reservation_id = await reservation_service.save_reservation(
             db, current_user, payload
         )

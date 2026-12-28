@@ -54,7 +54,7 @@ uvicorn app.main:app --reload --port 7999
 
 ### 2. 前端
 
-需要 Node.js `^22.18.0 || >=24.12.0`。
+需要 Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`。
 
 ```bash
 cd frontend
@@ -68,6 +68,8 @@ npm run dev
 npm run build                  # 类型检查并构建到 dist/
 npm run lint                   # oxlint + eslint
 npm run type-check             # vue-tsc 类型检查
+npm test                       # 日期筛选组件回归测试
+npm run lint:fix                # 显式执行自动修复；lint 只检查
 ```
 
 ### 3. 访问地址
@@ -91,7 +93,7 @@ ruff check app                             # 代码检查
 ruff format app                            # 代码格式化
 ```
 
-> `ruff` 未包含在 `requirements.txt` 中，使用前需单独安装：`pip install ruff`。
+> `ruff` 包含在 `requirements-dev.txt` 中，安装开发依赖后即可使用。
 
 预约回归测试使用独立的 SQLite 内存数据库：
 

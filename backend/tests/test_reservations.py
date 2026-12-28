@@ -5,6 +5,7 @@ import unittest
 from datetime import datetime, timedelta
 from unittest.mock import patch
 
+import test_config  # noqa: F401 -- configure settings before importing the app
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from httpx import ASGITransport, AsyncClient
@@ -39,7 +40,8 @@ class ReservationTests(unittest.IsolatedAsyncioTestCase):
         self.engine = create_async_engine("sqlite+aiosqlite:///:memory:")
         async with self.engine.begin() as connection:
             await connection.run_sync(Base.metadata.create_all)
-        self.db = async_sessionmaker(self.engine, expire_on_commit=False)()
+        self.session_factory = async_sessionmaker(self.engine, expire_on_commit=False)
+        self.db = self.session_factory()
         self.student = User(
             username="student",
             name="预约人",
@@ -292,7 +294,7 @@ class ReservationTests(unittest.IsolatedAsyncioTestCase):
     ):
         await self.add_booking()
         tools = {
-            item.name: item for item in agent_tools.build_tools(self.db, self.student)
+            item.name: item for item in agent_tools.build_tools(self.session_factory)
         }
         result = json.loads(
             await tools["check_reservation_availability"].ainvoke(
@@ -331,8 +333,8 @@ class ReservationTests(unittest.IsolatedAsyncioTestCase):
     async def test_today_available_slots_exclude_elapsed_time(self):
         now = datetime(2030, 1, 1, 15, 30)
         await self.add_booking(date="2030-01-01", start_time="17:00", end_time="18:00")
-        with patch("app.services.reservation_service.datetime") as clock:
-            clock.now.return_value = now
+        with patch("app.services.reservation_service.business_now") as clock:
+            clock.return_value = now
             result = await reservation_service.get_reservation_availability(
                 self.db, self.query(date="2030-01-01", start_time=None, end_time=None)
             )

@@ -39,6 +39,7 @@
 </template>
 
 <script setup lang="ts">
+defineOptions({ name: 'LoginView' })
 import { reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'

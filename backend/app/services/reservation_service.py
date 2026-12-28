@@ -22,6 +22,7 @@ from app.schemas.reservation import (
     ReservationResponse,
     ReservationTimeSlot,
 )
+from app.utils.datetime_utils import business_now, normalize_time
 
 logger = logging.getLogger(__name__)
 
@@ -42,10 +43,17 @@ def _to_response(reservation: Reservation) -> ReservationResponse:
 
 
 async def _get_reservation_target(
-    db: AsyncSession, lab_id: int, equipment_id: int | None
+    db: AsyncSession,
+    lab_id: int,
+    equipment_id: int | None,
+    *,
+    lock_target: bool = False,
 ) -> tuple[Lab, Equipment | None]:
     """查询和提交共用资源校验，设备正常不等于时段空闲"""
-    lab = await db.get(Lab, lab_id)
+    lab_stmt = select(Lab).where(Lab.id == lab_id)
+    if lock_target:
+        lab_stmt = lab_stmt.with_for_update().execution_options(populate_existing=True)
+    lab = (await db.execute(lab_stmt)).scalar_one_or_none()
     if lab is None:
         raise BusinessException(message="实验室不存在")
     if lab.status != 1:
@@ -53,7 +61,12 @@ async def _get_reservation_target(
     equipment: Equipment | None = None
     # equipment_id 不为空表示预约实验室设备，为空表示只预约实验室
     if equipment_id is not None:
-        equipment = await db.get(Equipment, equipment_id)
+        equipment_stmt = select(Equipment).where(Equipment.id == equipment_id)
+        if lock_target:
+            equipment_stmt = equipment_stmt.with_for_update().execution_options(
+                populate_existing=True
+            )
+        equipment = (await db.execute(equipment_stmt)).scalar_one_or_none()
         if equipment is None:
             raise BusinessException(message="实验室设备不存在")
         if equipment.status != 1:
@@ -72,15 +85,22 @@ def _time_unavailable_reason(
         return "结束时间必须晚于开始时间"
     if date == now.strftime("%Y-%m-%d") and start_time < now.strftime("%H:%M"):
         return "预约时间不能早于当前时间"
-    if lab.open_time and start_time < lab.open_time:
+    open_time, close_time = (
+        normalize_time(lab.open_time),
+        normalize_time(lab.close_time),
+    )
+    if open_time and start_time < open_time:
         return "预约时间不能早于实验室开放时间"
-    if lab.close_time and end_time > lab.close_time:
+    if close_time and end_time > close_time:
         return "预约时间不能晚于实验室关闭时间"
     return None
 
 
 async def _get_busy_reservations(
-    db: AsyncSession, data: ReservationAvailabilityRequest
+    db: AsyncSession,
+    data: ReservationAvailabilityRequest,
+    *,
+    current_read: bool = False,
 ) -> list[Reservation]:
     """查询所有用户的占用，只返回内部记录，公开响应不含预约人或备注"""
 
@@ -96,9 +116,13 @@ async def _get_busy_reservations(
     else:
         conditions.append(Reservation.equipment_id.is_(None))
 
-    rows = await db.execute(
-        select(Reservation).where(*conditions).order_by(Reservation.start_time)
-    )
+    statement = select(Reservation).where(*conditions).order_by(Reservation.start_time)
+    if current_read:
+        # MySQL REPEATABLE READ 下必须读取最新提交的占用，不能沿用鉴权时的快照。
+        statement = statement.with_for_update().execution_options(
+            populate_existing=True
+        )
+    rows = await db.execute(statement)
     return list(rows.scalars().all())
 
 
@@ -107,7 +131,7 @@ async def get_reservation_availability(
 ) -> ReservationAvailabilityResponse:
     """返回全天占用和开放时间内空闲时段，查询与提交采用相同冲突规则"""
     lab, equipment = await _get_reservation_target(db, data.lab_id, data.equipment_id)
-    now = datetime.now()
+    now = business_now()
     busy = await _get_busy_reservations(db, data)
     busy_slots = [
         ReservationBusySlot(
@@ -115,7 +139,8 @@ async def get_reservation_availability(
         )
         for item in busy
     ]
-    open_time, close_time = lab.open_time or "00:00", lab.close_time or "23:59"
+    open_time = normalize_time(lab.open_time) or "00:00"
+    close_time = normalize_time(lab.close_time) or "23:59"
     cursor = open_time
     today = now.strftime("%Y-%m-%d")
     if data.date == today:
@@ -172,16 +197,19 @@ async def get_reservation_availability(
 
 
 async def validate_reservation(
-    db: AsyncSession, data: ReservationCreateRequest
+    db: AsyncSession, data: ReservationCreateRequest, *, lock_target: bool = False
 ) -> tuple[Lab, Equipment | None]:
     """生成卡片及正式提交时均重新校验，不依赖此前的空闲查询结果"""
-    lab, equipment = await _get_reservation_target(db, data.lab_id, data.equipment_id)
+    # 锁定稳定的父行，覆盖当前没有任何预约记录的情况；两种提交入口共用。
+    lab, equipment = await _get_reservation_target(
+        db, data.lab_id, data.equipment_id, lock_target=lock_target
+    )
     reason = _time_unavailable_reason(
-        lab, data.date, data.start_time, data.end_time, datetime.now()
+        lab, data.date, data.start_time, data.end_time, business_now()
     )
     if reason:
         raise BusinessException(message=reason)
-    busy = await _get_busy_reservations(db, data)
+    busy = await _get_busy_reservations(db, data, current_read=lock_target)
     if any(
         item.start_time < data.end_time and item.end_time > data.start_time
         for item in busy
@@ -219,11 +247,16 @@ async def create_reservation(
     commit: bool = True,
 ) -> int:
     """创建预约并返回新预约 ID，commit 为 False 时由调用方统一提交事务"""
-    await validate_reservation(db, data)
-    reservation_id = await save_reservation(db, current_user, data)
-    if commit:
-        await db.commit()
-    return reservation_id
+    try:
+        await validate_reservation(db, data, lock_target=True)
+        reservation_id = await save_reservation(db, current_user, data)
+        if commit:
+            await db.commit()
+        return reservation_id
+    except Exception:
+        if commit:
+            await db.rollback()
+        raise
 
 
 async def get_reservation_page_list(
@@ -279,7 +312,18 @@ async def cancel_reservation(
         raise BusinessException(message="无权限", code=403)
     if item.status != 0:
         raise BusinessException(message="当前状态无法取消")
-    item.status = 3
+    result = await db.execute(
+        update(Reservation)
+        .where(
+            Reservation.id == reservation_id,
+            Reservation.user_id == current_user.id,
+            Reservation.status == 0,
+        )
+        .values(status=3)
+    )
+    if result.rowcount != 1:
+        await db.rollback()
+        raise BusinessException(message="预约状态已变化，请刷新后重试", code=409)
     await db.commit()
 
 
@@ -317,15 +361,24 @@ async def audit_reservation(
         raise BusinessException(message="预约记录不存在")
     if item.status != 0:
         raise BusinessException(message="当前状态不支持审核")
-    item.status = status
-    item.audit_reason = audit_reason.strip() or None if audit_reason else None
-    item.audited_at = utc_now()
+    result = await db.execute(
+        update(Reservation)
+        .where(Reservation.id == reservation_id, Reservation.status == 0)
+        .values(
+            status=status,
+            audit_reason=audit_reason.strip() or None if audit_reason else None,
+            audited_at=utc_now(),
+        )
+    )
+    if result.rowcount != 1:
+        await db.rollback()
+        raise BusinessException(message="预约状态已变化，请刷新后重试", code=409)
     await db.commit()
 
 
 async def cancel_expired_reservations(db: AsyncSession) -> int:
     """把结束时间已过的待审核预约自动置为已取消，返回取消条数"""
-    now = datetime.now()
+    now = business_now()
     current_date = now.strftime("%Y-%m-%d")
     current_time = now.strftime("%H:%M")
     stmt = (

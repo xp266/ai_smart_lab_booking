@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, Text
+from sqlalchemy import DateTime, ForeignKey, Index, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
@@ -13,7 +13,19 @@ class Reservation(Base):
     """实验室预约模型"""
 
     __tablename__ = "reservations"
-    __table_args__ = {"comment": "预约信息"}
+    __table_args__ = (
+        Index(
+            "ix_reservation_resource_date_status",
+            "lab_id",
+            "equipment_id",
+            "date",
+            "status",
+            "start_time",
+        ),
+        Index("ix_reservation_user_status_id", "user_id", "status", "id"),
+        Index("ix_reservation_status_date_end", "status", "date", "end_time"),
+        {"comment": "预约信息"},
+    )
 
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id"), nullable=False, comment="预约人"

@@ -2,20 +2,20 @@ import asyncio
 import json
 import logging
 from collections.abc import Callable
-from datetime import datetime
 from typing import Annotated
 
 from langchain_core.tools import tool
 from pydantic import Field, ValidationError
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.common.exceptions import BusinessException
-from app.models.user import User
+from app.database import AsyncSessionLocal
 from app.schemas.reservation import (
     ReservationAvailabilityRequest,
     ReservationCreateRequest,
 )
 from app.services import equipment_service, kb_service, lab_service, reservation_service
+from app.utils.datetime_utils import business_now
 
 logger = logging.getLogger(__name__)
 
@@ -29,14 +29,10 @@ def _error(message: str) -> str:
 
 
 def build_tools(
-    db: AsyncSession,
-    current_user: User,
+    session_factory: async_sessionmaker[AsyncSession] = AsyncSessionLocal,
     kb_observer: Callable[[str, kb_service.SearchResult], None] | None = None,
 ) -> list:
-    """构建本次对话可用的工具，db 与当前用户通过闭包注入"""
-    # LangGraph 可能并行执行同一轮的多个 tool_call，
-    # 同一个 AsyncSession 不允许并发操作，这里用锁把数据库访问串行化
-    db_lock = asyncio.Lock()
+    """各工具查询使用独立短会话，模型等待期间不持有数据库连接。"""
 
     @tool
     async def search_lab_docs(
@@ -67,7 +63,7 @@ def build_tools(
         """查询当前开放中的实验室列表"""
         try:
             keyword = keywords.strip() or None
-            async with db_lock:
+            async with session_factory() as db:
                 page = await lab_service.get_lab_page_list(
                     db, page=1, page_size=20, key_words=keyword, status=1
                 )
@@ -99,7 +95,7 @@ def build_tools(
         """查询设备状态（0维修、1正常）；不代表时段空闲，需另查预约占用"""
         try:
             keyword = keywords.strip() or None
-            async with db_lock:
+            async with session_factory() as db:
                 page = await equipment_service.get_equipment_page_list(
                     db,
                     page=1,
@@ -149,7 +145,7 @@ def build_tools(
                 start_time=start_time,
                 end_time=end_time,
             )
-            async with db_lock:
+            async with session_factory() as db:
                 result = await reservation_service.get_reservation_availability(
                     db, payload
                 )
@@ -196,7 +192,7 @@ def build_tools(
                 end_time=end_time.strip(),
                 remark=remark_text,
             )
-            async with db_lock:
+            async with session_factory() as db:
                 lab, equipment = await reservation_service.validate_reservation(
                     db, payload
                 )
@@ -231,7 +227,7 @@ def build_tools(
     @tool
     async def get_today() -> str:
         """获取服务器当前日期，用于把今天、明天、后天换算成具体日期，返回 YYYY-MM-DD"""
-        return datetime.now().strftime("%Y-%m-%d")
+        return business_now().strftime("%Y-%m-%d")
 
     return [
         search_lab_docs,

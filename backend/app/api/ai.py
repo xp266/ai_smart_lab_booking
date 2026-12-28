@@ -23,6 +23,7 @@ def _sse_line(payload: dict) -> str:
 async def chat_stream(
     data: ChatRequest,
     current_user: User = Depends(get_current_user),
+    auth_db: AsyncSession = Depends(get_db),
 ):
     """AI 流式对话，登录用户可访问，返回 text/event-stream"""
     # 延迟导入 Agent 依赖（langchain / langgraph），避免拖慢后端启动时的端口监听
@@ -30,6 +31,8 @@ async def chat_stream(
 
     # 只保存标量 ID，不把鉴权依赖中的 ORM 对象交给流式生成器
     user_id = current_user.id
+    # 响应开始前归还鉴权连接，避免整个 SSE 生命周期都占用它。
+    await auth_db.close()
 
     async def event_gen():
         # 生成器开始执行时再创建会话，流结束、异常或取消时自动关闭
