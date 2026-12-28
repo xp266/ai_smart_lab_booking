@@ -478,12 +478,17 @@ const loadConversations = async (): Promise<void> => {
   }
 }
 
+let conversationRequest = 0
+
 const loadConversationMessages = async (conversationId: number): Promise<void> => {
+  const request = ++conversationRequest
   try {
     const rows = await getConversationMessagesApi(conversationId)
+    if (request !== conversationRequest || conversationId !== currentConversationId.value) return
     messages.value = toUiMessages(rows)
     scrollToBottom()
   } catch (error) {
+    if (request !== conversationRequest || conversationId !== currentConversationId.value) return
     showApiError(error)
   }
 }
@@ -496,6 +501,7 @@ const handleSelectConversation = async (item: ConversationInfo): Promise<void> =
 
 const handleNewConversation = (): void => {
   if (loading.value) return
+  conversationRequest += 1
   currentConversationId.value = null
   resetMessages()
 }
