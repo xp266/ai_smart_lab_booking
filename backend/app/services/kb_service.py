@@ -1,15 +1,16 @@
+from __future__ import annotations
+
 import hashlib
 import logging
 import threading
 from dataclasses import dataclass
 from pathlib import Path
-
-import chromadb
-from chromadb.api.models.Collection import Collection
-from chromadb.config import Settings as ChromaSettings
-from chromadb.utils import embedding_functions
+from typing import TYPE_CHECKING
 
 from app.config import BASE_DIR, settings
+
+if TYPE_CHECKING:
+    from chromadb.api.models.Collection import Collection
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +85,11 @@ def get_collection() -> Collection:
     with _init_lock:
         if _collection is not None:
             return _collection
+        # 延迟导入 chromadb：后端启动时先监听端口，把向量库初始化交给后台预热
+        import chromadb
+        from chromadb.config import Settings as ChromaSettings
+        from chromadb.utils import embedding_functions
+
         KB_DIR.mkdir(parents=True, exist_ok=True)
         CHROMA_DIR.mkdir(parents=True, exist_ok=True)
         embedding_fn = embedding_functions.SentenceTransformerEmbeddingFunction(
