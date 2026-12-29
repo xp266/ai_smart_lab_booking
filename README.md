@@ -33,20 +33,12 @@ copy .env.example .env          # Windows
 # cp .env.example .env          # macOS / Linux
 ```
 
-编辑 `backend/.env`，至少需要填写以下必填项：
-
-| 变量 | 说明 |
-| ---- | ---- |
-| `DATABASE_URL` | MySQL 连接串|
-| `JWT_SECRET_KEY` | JWT 签名密钥，长度至少 32 位 |
-| `LLM_BASE_URL` / `LLM_MODEL` / `LLM_API_KEY` | 兼容 OpenAI 格式的大模型接口地址、模型名与 API Key |
-
 ```bash
 # 执行数据库迁移，创建表结构
 alembic upgrade head
 
 # 启动开发服务器
-uvicorn app.main:app --reload --port 7999
+uvicorn app.main:app --reload --port 18999
 ```
 
 首次启动会自动下载向量模型 `BAAI/bge-small-zh-v1.5`（约 90MB），并将 `backend/data/kb/` 下的 markdown 文档导入 `backend/data/chroma/`。
@@ -76,9 +68,24 @@ npm run lint:fix                # 显式执行自动修复；lint 只检查
 
 | 服务     | 地址                       |
 | -------- | -------------------------- |
-| 前端页面 | http://localhost:5173      |
-| 后端服务 | http://127.0.0.1:7999      |
-| 接口文档 | http://127.0.0.1:7999/docs |
+| 前端页面 | http://localhost:18473      |
+| 后端服务 | http://127.0.0.1:18999      |
+| 接口文档 | http://127.0.0.1:18999/docs |
+
+## Docker 部署
+
+构建并启动：
+
+```bash
+docker compose up -d --build
+docker compose ps
+
+# 查看日志
+docker compose logs -f backend
+
+# 更新镜像并重启
+docker compose up -d --build
+```
 
 ## 其他命令
 
@@ -126,9 +133,10 @@ ai_smart_lab_booking/
 │   ├── models/               # 本地向量模型（可选，已忽略）
 │   ├── uploads/              # 上传文件（已忽略）
 │   ├── alembic.ini           # Alembic 配置
+│   ├── Dockerfile            # 后端生产镜像
+│   ├── docker-entrypoint.sh  # 数据库迁移与启动入口
 │   ├── pyproject.toml        # Ruff 配置
-│   ├── requirements.txt      # Python 依赖
-│   └── .env.example          # 环境变量模板
+│   └── requirements.txt      # Python 依赖
 ├── frontend/                 # Vue 3 前端
 │   ├── src/
 │   │   ├── api/              # 接口封装与类型定义
@@ -140,7 +148,11 @@ ai_smart_lab_booking/
 │   │   ├── utils/            # 工具函数
 │   │   └── assets/           # 全局样式
 │   ├── public/               # 静态资源
+│   ├── Dockerfile            # 前端多阶段构建镜像
+│   ├── nginx.conf            # 静态资源与接口反向代理
 │   ├── vite.config.ts        # 路径别名与接口代理
 │   └── package.json
+├── docker-compose.yml        # MySQL、后端与前端编排
+├── .env.example              # 本地开发与 Compose 共用的环境变量模板
 └── README.md
 ```

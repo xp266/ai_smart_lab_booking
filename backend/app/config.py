@@ -8,18 +8,19 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 # 后端根目录
 BASE_DIR = Path(__file__).resolve().parent.parent
+PROJECT_DIR = BASE_DIR.parent
 
 
 class Settings(BaseSettings):
     """读取配置"""
 
     model_config = SettingsConfigDict(
-        env_file=BASE_DIR / ".env",
+        env_file=PROJECT_DIR / ".env",
         env_file_encoding="utf-8",
         extra="ignore",
     )
 
-    APP_NAME: str
+    APP_NAME: str = "实验室智能预约系统"
     DEBUG: bool
     APP_TIMEZONE: str = "Asia/Shanghai"
     DATABASE_URL: str

@@ -1,0 +1,84 @@
+name: ai-smart-lab-booking
+
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_DATABASE: "${MYSQL_DATABASE:?MYSQL_DATABASE must be set}"
+      MYSQL_USER: "${MYSQL_USER:?MYSQL_USER must be set}"
+      MYSQL_PASSWORD: "${MYSQL_PASSWORD:?MYSQL_PASSWORD must be set}"
+      MYSQL_ROOT_PASSWORD: "${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD must be set}"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'mysqladmin ping -h 127.0.0.1 -uroot -p"$${MYSQL_ROOT_PASSWORD}" --silent'
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - data
+
+  backend:
+    build:
+      context: ./backend
+    image: ai-smart-lab-booking-backend:latest
+    restart: unless-stopped
+    environment:
+      DEBUG: "false"
+      MYSQL_HOST: mysql
+      MYSQL_PORT: "3306"
+      MYSQL_DATABASE: "${MYSQL_DATABASE:?MYSQL_DATABASE must be set}"
+      MYSQL_USER: "${MYSQL_USER:?MYSQL_USER must be set}"
+      MYSQL_PASSWORD: "${MYSQL_PASSWORD:?MYSQL_PASSWORD must be set}"
+      CORS_ORIGINS: "${CORS_ORIGINS:?CORS_ORIGINS must be set}"
+      JWT_SECRET_KEY: "${JWT_SECRET_KEY:?JWT_SECRET_KEY must be set}"
+      JWT_EXPIRE_HOURS: "${JWT_EXPIRE_HOURS:-24}"
+      JWT_ALGORITHM: "${JWT_ALGORITHM:-HS256}"
+      LLM_BASE_URL: "${LLM_BASE_URL:?LLM_BASE_URL must be set}"
+      LLM_MODEL: "${LLM_MODEL:?LLM_MODEL must be set}"
+      LLM_API_KEY: "${LLM_API_KEY:?LLM_API_KEY must be set}"
+      KB_MODEL_PATH: "${KB_MODEL_PATH:-BAAI/bge-small-zh-v1.5}"
+      HF_HOME: /app/models/huggingface
+    volumes:
+      - backend_uploads:/app/uploads
+      - backend_chroma:/app/data/chroma
+      - backend_models:/app/models
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - edge
+      - data
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-18999}:18999"
+
+  frontend:
+    build:
+      context: ./frontend
+    image: ai-smart-lab-booking-frontend:latest
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - edge
+    ports:
+      - "${FRONTEND_PORT:-18473}:18473"
+
+networks:
+  edge:
+  data:
+    internal: true
+
+volumes:
+  mysql_data:
+  backend_uploads:
+  backend_chroma:
+  backend_models:

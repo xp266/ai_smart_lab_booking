@@ -33,6 +33,9 @@ from app.services.file_service import UPLOAD_DIR
 
 logger = logging.getLogger(__name__)
 
+CORS_ALLOW_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
+CORS_ALLOW_HEADERS = ["Accept", "Authorization", "Content-Type"]
+
 
 def _warmup_kb() -> None:
     """后台预热向量库，加载向量模型耗时较长，不能阻塞端口监听"""
@@ -47,8 +50,6 @@ async def lifespan(app: FastAPI):
     """应用启动时创建上传目录、后台预热向量库、加载模型价格目录并启动后台任务"""
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     # 向量库预热放到后台守护线程：uvicorn 要等 lifespan 启动完成才开始监听端口，
-    # 若在此同步等待模型加载，启动后的数秒内前端请求会被全部拒绝；
-    # 使用守护线程也能避免退出/热重载时等待耗时的模型加载线程
     threading.Thread(target=_warmup_kb, name="kb-warmup", daemon=True).start()
     # 先读本地价格目录缓存，拉取更新交给后台任务，避免外部网络拖慢启动
     try:
@@ -71,9 +72,6 @@ app = FastAPI(
     title=settings.APP_NAME,
     description="实验室智能预约系统后端接口",
     version="0.0.1",
-    # 固定关闭 Starlette 调试模式：debug=True 时未捕获异常会返回纯文本堆栈，
-    # 绕过全局异常处理器的统一 JSON 信封，前端只能误报为网络异常；
-    # settings.DEBUG 仍用于 SQL 日志等调试能力（见 database.py）
     debug=False,
     lifespan=lifespan,
 )
@@ -84,9 +82,10 @@ if settings.CORS_ORIGINS:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.CORS_ORIGINS,
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_credentials=False,
+        allow_methods=CORS_ALLOW_METHODS,
+        allow_headers=CORS_ALLOW_HEADERS,
+        max_age=600,
     )
 
 # 健康检查路由
@@ -125,7 +124,6 @@ app.mount(
 
 # 注册异常处理器
 app.add_exception_handler(BusinessException, business_exception_handler)
-# 数据库连接类异常单独处理，返回明确的 JSON 提示而不是被前端当成网络异常
 app.add_exception_handler(OperationalError, database_exception_handler)
 app.add_exception_handler(InterfaceError, database_exception_handler)
 app.add_exception_handler(HTTPException, http_exception_handler)
