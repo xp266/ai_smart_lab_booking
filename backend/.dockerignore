@@ -1,0 +1,16 @@
+.git
+.env
+.env.*
+!.env.example
+.venv
+__pycache__
+*.py[cod]
+.pytest_cache
+tests
+uploads
+data/chroma
+data/models_dev.json
+data/models_dev.etag
+models
+requirements-dev.txt
+pyproject.toml

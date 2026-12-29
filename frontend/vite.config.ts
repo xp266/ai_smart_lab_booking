@@ -19,10 +19,12 @@ export default defineConfig(({ command }) => ({
     },
   },
   server: {
+    port: 18473,
+    strictPort: true,
     // 开发期把接口和上传文件都转发到后端，前端因此无需处理跨域
     proxy: {
       '/api': {
-        target: 'http://127.0.0.1:7999',
+        target: 'http://127.0.0.1:18999',
         changeOrigin: true,
         configure: (proxy) => {
           proxy.on('proxyRes', (proxyRes) => {
@@ -35,9 +37,13 @@ export default defineConfig(({ command }) => ({
         },
       },
       '/uploads': {
-        target: 'http://127.0.0.1:7999',
+        target: 'http://127.0.0.1:18999',
         changeOrigin: true,
       },
     },
+  },
+  preview: {
+    port: 18473,
+    strictPort: true,
   },
 }))
