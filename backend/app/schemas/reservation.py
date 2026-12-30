@@ -3,6 +3,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.schemas.validators import strip_text, strip_to_none
+
 
 class ReservationAvailabilityRequest(BaseModel):
     """查询指定资源某天的占用情况，可选检查一个具体时段"""
@@ -16,7 +18,7 @@ class ReservationAvailabilityRequest(BaseModel):
     @field_validator("date", "start_time", "end_time", mode="before")
     @classmethod
     def _strip_time_fields(cls, value: object) -> object:
-        return value.strip() if isinstance(value, str) else value
+        return strip_text(value)
 
     @field_validator("date")
     @classmethod
@@ -45,9 +47,7 @@ class ReservationCreateRequest(ReservationAvailabilityRequest):
     @classmethod
     def _strip_remark(cls, value: object) -> object:
         """去除首尾空白，空白内容视为未填写"""
-        if isinstance(value, str):
-            return value.strip()
-        return value
+        return strip_text(value)
 
 
 class ReservationResponse(BaseModel):
@@ -84,7 +84,7 @@ class AuditReservationRequest(BaseModel):
     @field_validator("audit_reason", mode="before")
     @classmethod
     def _strip_reason(cls, value: object) -> object:
-        return value.strip() or None if isinstance(value, str) else value
+        return strip_to_none(value)
 
 
 class ReservationTimeSlot(BaseModel):

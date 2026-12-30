@@ -9,7 +9,7 @@ from app.database import AsyncSessionLocal, get_db
 from app.dependencies.auth import get_current_user
 from app.models.user import User
 from app.schemas.ai import ChatRequest, ReservationFormSubmitRequest
-from app.services import ai_chat_service, reservation_form_service
+from app.services.agent import chat_service, reservation_form_service
 
 router = APIRouter(prefix="/api/ai", tags=["AI相关接口"])
 
@@ -27,7 +27,7 @@ async def chat_stream(
 ):
     """AI 流式对话，登录用户可访问，返回 text/event-stream"""
     # 延迟导入 Agent 依赖（langchain / langgraph），避免拖慢后端启动时的端口监听
-    from app.services import agent_service
+    from app.services.agent import service as agent_service
 
     # 只保存标量 ID，不把鉴权依赖中的 ORM 对象交给流式生成器
     user_id = current_user.id
@@ -66,7 +66,7 @@ async def get_conversations(
     db: AsyncSession = Depends(get_db),
 ):
     """获取当前用户的会话列表"""
-    res = await ai_chat_service.get_conversation_page_list(
+    res = await chat_service.get_conversation_page_list(
         db, current_user.id, page, page_size
     )
     return Response.success(data=res)
@@ -79,7 +79,7 @@ async def get_conversation_messages(
     db: AsyncSession = Depends(get_db),
 ):
     """获取某个会话的消息记录，仅本人可访问"""
-    res = await ai_chat_service.get_conversation_messages(
+    res = await chat_service.get_conversation_messages(
         db, current_user.id, conversation_id
     )
     return Response.success(data=res)
@@ -92,7 +92,7 @@ async def delete_conversation(
     db: AsyncSession = Depends(get_db),
 ):
     """删除会话及其消息，用量流水保留"""
-    await ai_chat_service.delete_conversation(db, current_user.id, conversation_id)
+    await chat_service.delete_conversation(db, current_user.id, conversation_id)
     return Response.success(message="删除会话成功")
 
 

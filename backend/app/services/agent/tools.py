@@ -14,7 +14,8 @@ from app.schemas.reservation import (
     ReservationAvailabilityRequest,
     ReservationCreateRequest,
 )
-from app.services import equipment_service, kb_service, lab_service, reservation_service
+from app.services import equipment_service, lab_service, reservation_service
+from app.services.agent import kb_service
 from app.utils.datetime_utils import business_now
 
 logger = logging.getLogger(__name__)
@@ -169,7 +170,7 @@ def build_tools(
             Field(
                 description=(
                     "预约理由/用途（备注），必填。"
-                    "必须是用户明确说明的理由，不能由助手自行编造"
+                    "必须是用户明确说明的理由"
                 )
             ),
         ],

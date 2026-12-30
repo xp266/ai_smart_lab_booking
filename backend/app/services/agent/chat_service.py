@@ -1,10 +1,11 @@
 import logging
 from typing import Any
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.exceptions import BusinessException
+from app.common.pagination import paginate
 from app.common.response import PageResponse
 from app.models.ai import AiConversation, AiMessage, AiReservationForm
 from app.models.base import utc_now
@@ -18,8 +19,8 @@ from app.utils.datetime_utils import to_local_str
 
 logger = logging.getLogger(__name__)
 
-# 每次带给模型的历史消息上限（10 轮问答）
-MAX_HISTORY_MESSAGES = 20
+# 每次带给模型的历史消息上限
+MAX_HISTORY_MESSAGES = 100
 # 会话标题最大长度
 TITLE_MAX_LENGTH = 30
 
@@ -188,30 +189,18 @@ async def get_conversation_page_list(
     db: AsyncSession, user_id: int, page: int = 1, page_size: int = 50
 ) -> PageResponse:
     """获取当前用户的会话分页列表，按最后消息时间倒序"""
-    total = (
-        await db.execute(
-            select(func.count())
-            .select_from(AiConversation)
-            .where(AiConversation.user_id == user_id)
-        )
-    ).scalar_one()
-    rows = (
-        (
-            await db.execute(
-                select(AiConversation)
-                .where(AiConversation.user_id == user_id)
-                .order_by(
-                    # MySQL 不支持 NULLS LAST，用 IS NULL 把空时间排到最后
-                    AiConversation.last_message_time.is_(None),
-                    AiConversation.last_message_time.desc(),
-                    AiConversation.id.desc(),
-                )
-                .offset((page - 1) * page_size)
-                .limit(page_size)
-            )
-        )
-        .scalars()
-        .all()
+    total, rows = await paginate(
+        db,
+        AiConversation,
+        page=page,
+        page_size=page_size,
+        conditions=(AiConversation.user_id == user_id,),
+        order_by=(
+            # MySQL 不支持 NULLS LAST，用 IS NULL 把空时间排到最后
+            AiConversation.last_message_time.is_(None),
+            AiConversation.last_message_time.desc(),
+            AiConversation.id.desc(),
+        ),
     )
     return PageResponse(
         list=[

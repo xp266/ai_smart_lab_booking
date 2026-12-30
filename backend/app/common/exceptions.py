@@ -1,6 +1,6 @@
 import logging
 
-from fastapi import Request
+from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import InterfaceError, OperationalError
@@ -12,11 +12,7 @@ logger = logging.getLogger(__name__)
 
 
 class BusinessException(Exception):
-    """业务异常类
-
-    - code: 业务码
-    - status_code: 响应的 HTTP 状态码
-    """
+    """业务异常类"""
 
     def __init__(self, message: str, code: int = 400, status_code: int | None = None):
         self.message = message
@@ -88,3 +84,13 @@ async def global_exception_handler(request: Request, exc: Exception) -> JSONResp
         status_code=500,
         content=Response.error(code=500, message="服务器内部错误").model_dump(),
     )
+
+
+def register_exception_handlers(app: FastAPI) -> None:
+    """统一注册业务、数据库、参数与全局异常处理器"""
+    app.add_exception_handler(BusinessException, business_exception_handler)
+    app.add_exception_handler(OperationalError, database_exception_handler)
+    app.add_exception_handler(InterfaceError, database_exception_handler)
+    app.add_exception_handler(StarletteHTTPException, http_exception_handler)
+    app.add_exception_handler(RequestValidationError, validation_exception_handler)
+    app.add_exception_handler(Exception, global_exception_handler)

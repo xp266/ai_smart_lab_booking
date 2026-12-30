@@ -9,6 +9,7 @@ from pydantic import (
     model_validator,
 )
 
+from app.schemas.validators import empty_to_none, strip_text
 from app.utils.datetime_utils import normalize_time
 
 LabTime = Annotated[str | None, BeforeValidator(normalize_time)]
@@ -56,9 +57,7 @@ class LabCreateRequest(BaseModel):
     @classmethod
     def _strip_name(cls, value: object) -> object:
         """去除首尾空白"""
-        if isinstance(value, str):
-            return value.strip()
-        return value
+        return strip_text(value)
 
     @field_validator(
         "location", "open_time", "close_time", "description", "img", mode="before"
@@ -66,9 +65,7 @@ class LabCreateRequest(BaseModel):
     @classmethod
     def _empty_to_none(cls, value: object) -> object:
         """未填写的可选字段统一转为 None，避免写入空串"""
-        if isinstance(value, str) and not value.strip():
-            return None
-        return value
+        return empty_to_none(value)
 
 
 class LabUpdateRequest(BaseModel):
@@ -92,9 +89,7 @@ class LabUpdateRequest(BaseModel):
     @classmethod
     def _strip_name(cls, value: object) -> object:
         """去除首尾空白"""
-        if isinstance(value, str):
-            return value.strip()
-        return value
+        return strip_text(value)
 
     @field_validator(
         "location", "open_time", "close_time", "description", "img", mode="before"
@@ -102,6 +97,4 @@ class LabUpdateRequest(BaseModel):
     @classmethod
     def _empty_to_none(cls, value: object) -> object:
         """未填写的可选字段统一转为 None，表示清空"""
-        if isinstance(value, str) and not value.strip():
-            return None
-        return value
+        return empty_to_none(value)

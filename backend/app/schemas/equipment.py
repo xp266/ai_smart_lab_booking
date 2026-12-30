@@ -1,5 +1,7 @@
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.schemas.validators import empty_to_none, strip_text
+
 
 class EquipmentResponse(BaseModel):
     """实验室设备响应的字段"""
@@ -32,17 +34,13 @@ class EquipmentCreateRequest(BaseModel):
     @classmethod
     def _strip_name(cls, value: object) -> object:
         """去除首尾空白"""
-        if isinstance(value, str):
-            return value.strip()
-        return value
+        return strip_text(value)
 
     @field_validator("description", "img", "spec", mode="before")
     @classmethod
     def _empty_to_none(cls, value: object) -> object:
         """未填写的可选字段统一转为 None，避免写入空串"""
-        if isinstance(value, str) and not value.strip():
-            return None
-        return value
+        return empty_to_none(value)
 
 
 class EquipmentUpdateRequest(BaseModel):
@@ -60,14 +58,10 @@ class EquipmentUpdateRequest(BaseModel):
     @classmethod
     def _strip_name(cls, value: object) -> object:
         """去除首尾空白"""
-        if isinstance(value, str):
-            return value.strip()
-        return value
+        return strip_text(value)
 
     @field_validator("description", "img", "spec", mode="before")
     @classmethod
     def _empty_to_none(cls, value: object) -> object:
         """未填写的可选字段统一转为 None，表示清空"""
-        if isinstance(value, str) and not value.strip():
-            return None
-        return value
+        return empty_to_none(value)

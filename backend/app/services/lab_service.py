@@ -1,8 +1,9 @@
-from sqlalchemy import func, or_, select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.exceptions import BusinessException
+from app.common.pagination import paginate
 from app.common.response import PageResponse
 from app.models.lab import Lab
 from app.schemas.lab import (
@@ -32,20 +33,14 @@ async def get_lab_page_list(
     if status is not None:
         conditions.append(Lab.status == status)
 
-    count_stmt = select(func.count()).select_from(Lab)
-    if conditions:
-        count_stmt = count_stmt.where(*conditions)
-    total = (await db.execute(count_stmt)).scalar_one()
-
-    list_stmt = (
-        select(Lab)
-        .where(*conditions)
-        .order_by(Lab.id.desc())
-        .offset((page - 1) * page_size)
-        .limit(page_size)
+    total, items = await paginate(
+        db,
+        Lab,
+        page=page,
+        page_size=page_size,
+        conditions=conditions,
+        order_by=(Lab.id.desc(),),
     )
-    items = (await db.execute(list_stmt)).scalars().all()
-
     return PageResponse(
         list=[LabResponse.model_validate(item) for item in items],
         total=total,

@@ -3,6 +3,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.schemas.reservation import ReservationCreateRequest
+from app.schemas.validators import strip_text
 
 
 class ChatRequest(BaseModel):
@@ -26,9 +27,7 @@ class ChatRequest(BaseModel):
     @classmethod
     def _strip_content(cls, value: object) -> object:
         """去除首尾空白"""
-        if isinstance(value, str):
-            return value.strip()
-        return value
+        return strip_text(value)
 
 
 class ConversationResponse(BaseModel):
@@ -88,6 +87,26 @@ class MessageResponse(BaseModel):
 
 
 ReservationFormSubmitResponse.model_rebuild()
+
+
+class UsageFilterQuery(BaseModel):
+    """用量列表与统计共用的筛选参数"""
+
+    start_date: str | None = Field(default=None, description="开始日期 YYYY-MM-DD")
+    end_date: str | None = Field(default=None, description="结束日期 YYYY-MM-DD")
+    user_key_words: str | None = Field(default=None, description="账号或姓名关键字")
+    status: int | None = Field(
+        default=None, ge=0, le=3, description="状态：0-处理中，1-成功，2-失败，3-已中断"
+    )
+    cache_hit: bool | None = Field(default=None, description="是否发生缓存命中")
+    model: str | None = Field(default=None, description="模型名称")
+
+
+class UsagePageQuery(UsageFilterQuery):
+    """用量流水分页列表的查询参数"""
+
+    page: int = Field(default=1, ge=1, description="页码，从 1 开始")
+    page_size: int = Field(default=10, ge=1, le=100, description="每页条数")
 
 
 class UsageLogResponse(BaseModel):

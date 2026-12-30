@@ -19,7 +19,7 @@ CHROMA_DIR = BASE_DIR / "data" / "chroma"
 COLLECTION_NAME = "lab_kb"
 
 # 低于该相关度的检索结果丢弃，避免把无关资料塞给模型
-MIN_SCORE = 0.62
+MIN_SCORE = 0.6
 # 先多查一些候选，再按阈值过滤
 CANDIDATE_LIMIT = 5
 # 最多返回给模型的资料篇数，控制上下文长度

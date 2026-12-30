@@ -12,7 +12,8 @@ from app.schemas.ai import (
     ReservationFormSubmitResponse,
 )
 from app.schemas.reservation import ReservationCreateRequest
-from app.services import ai_chat_service, reservation_service
+from app.services import reservation_service
+from app.services.agent import chat_service
 
 logger = logging.getLogger(__name__)
 
@@ -78,10 +79,10 @@ async def submit_reservation_form(
         raise BusinessException(message="提交预约失败，请稍后重试") from None
 
     await db.refresh(form)
-    rows = await ai_chat_service.get_tail_messages(db, form.conversation_id, 2)
+    rows = await chat_service.get_tail_messages(db, form.conversation_id, 2)
     return ReservationFormSubmitResponse(
         form=ReservationFormResponse.model_validate(form),
-        messages=[ai_chat_service.to_message_response(item) for item in rows],
+        messages=[chat_service.to_message_response(item) for item in rows],
     )
 
 
@@ -116,8 +117,8 @@ async def _append_messages(
         f"确认预约：{target}，{payload.date} "
         f"{payload.start_time}-{payload.end_time}，备注：{payload.remark}"
     )
-    await ai_chat_service.save_user_message(db, conversation, content)
-    await ai_chat_service.save_assistant_message(
+    await chat_service.save_user_message(db, conversation, content)
+    await chat_service.save_assistant_message(
         db,
         conversation.id,
         _format_submit_content(reservation_id, form),

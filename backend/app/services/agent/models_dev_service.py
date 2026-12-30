@@ -14,16 +14,6 @@ from app.config import BASE_DIR
 
 logger = logging.getLogger(__name__)
 
-# models.dev 公开价格目录，提供各供应商与模型的美金单价（每百万 token）
-MODELS_DEV_URL = "https://models.dev/api.json"
-CACHE_PATH = BASE_DIR / "data" / "models_dev.json"
-ETAG_PATH = BASE_DIR / "data" / "models_dev.etag"
-
-# 目录刷新间隔与首次失败后的重试间隔（秒）
-REFRESH_INTERVAL = 6 * 60 * 60
-RETRY_INTERVAL = 5 * 60
-REQUEST_TIMEOUT = 30.0
-
 # 无法通过接口地址确定供应商时，优先选择这些官方或常见供应商的价格
 PREFERRED_PROVIDERS = (
     "openai",
@@ -95,7 +85,7 @@ class ModelPrice:
 
 
 @dataclass(frozen=True, slots=True)
-class _Provider:
+class Provider:
     """价格目录中的供应商"""
 
     id: str
@@ -105,18 +95,14 @@ class _Provider:
 
 
 @dataclass(frozen=True, slots=True)
-class _Catalog:
+class Catalog:
     """整理后的价格目录索引"""
 
-    providers: dict[str, _Provider]
-    providers_lower: dict[str, _Provider]
-    providers_by_host: dict[str, list[_Provider]]
-    models_by_id: dict[str, list[_Provider]]
-    models_by_id_lower: dict[str, list[_Provider]]
-
-
-_catalog: _Catalog | None = None
-_etag: str | None = None
+    providers: dict[str, Provider]
+    providers_lower: dict[str, Provider]
+    providers_by_host: dict[str, list[Provider]]
+    models_by_id: dict[str, list[Provider]]
+    models_by_id_lower: dict[str, list[Provider]]
 
 
 def _parse_number(value: object) -> float | None:
@@ -182,7 +168,7 @@ def _parse_model_price(raw_model: dict) -> ModelPrice | None:
     )
 
 
-def _split_url(url: str | None) -> tuple[str, str]:
+def split_url(url: str | None) -> tuple[str, str]:
     """拆分接口地址，返回小写域名与去掉末尾斜杠的路径"""
     if not isinstance(url, str) or not url.strip():
         return "", ""
@@ -193,12 +179,12 @@ def _split_url(url: str | None) -> tuple[str, str]:
     return parsed.netloc.lower(), parsed.path.rstrip("/")
 
 
-def _build_catalog(raw: dict) -> _Catalog:
+def build_catalog(raw: dict) -> Catalog:
     """把 models.dev 原始 JSON 整理成便于查询的索引"""
-    providers: dict[str, _Provider] = {}
-    providers_by_host: dict[str, list[_Provider]] = defaultdict(list)
-    models_by_id: dict[str, list[_Provider]] = defaultdict(list)
-    models_by_id_lower: dict[str, list[_Provider]] = defaultdict(list)
+    providers: dict[str, Provider] = {}
+    providers_by_host: dict[str, list[Provider]] = defaultdict(list)
+    models_by_id: dict[str, list[Provider]] = defaultdict(list)
+    models_by_id_lower: dict[str, list[Provider]] = defaultdict(list)
 
     for provider_id, raw_provider in raw.items():
         if not isinstance(raw_provider, dict):
@@ -211,14 +197,14 @@ def _build_catalog(raw: dict) -> _Catalog:
                     continue
                 models[model_id] = _parse_model_price(raw_model)
         api = raw_provider.get("api")
-        provider = _Provider(
+        provider = Provider(
             id=str(provider_id),
             api=api if isinstance(api, str) else "",
             models=models,
             models_lower={key.lower(): value for key, value in models.items()},
         )
         providers[provider.id] = provider
-        host, _ = _split_url(provider.api)
+        host, _ = split_url(provider.api)
         if host and "$" not in host:
             providers_by_host[host].append(provider)
         for model_id in models:
@@ -230,7 +216,7 @@ def _build_catalog(raw: dict) -> _Catalog:
         if provider is not None:
             providers_by_host[host].append(provider)
 
-    return _Catalog(
+    return Catalog(
         providers=providers,
         providers_lower={key.lower(): value for key, value in providers.items()},
         providers_by_host=dict(providers_by_host),
@@ -239,7 +225,7 @@ def _build_catalog(raw: dict) -> _Catalog:
     )
 
 
-def _model_candidates(model: str) -> list[str]:
+def model_candidates(model: str) -> list[str]:
     """生成模型名的等价写法，兼容 models/ 前缀与 -latest 后缀"""
     if not isinstance(model, str):
         return []
@@ -262,7 +248,7 @@ def _model_candidates(model: str) -> list[str]:
     return candidates
 
 
-def _lookup_model(provider: _Provider, model: str) -> tuple[bool, ModelPrice | None]:
+def _lookup_model(provider: Provider, model: str) -> tuple[bool, ModelPrice | None]:
     """在供应商下查找模型，返回是否命中以及单价"""
     if model in provider.models:
         return True, provider.models[model]
@@ -273,7 +259,7 @@ def _lookup_model(provider: _Provider, model: str) -> tuple[bool, ModelPrice | N
 
 
 def _lookup_provider_candidates(
-    provider: _Provider, candidates: list[str]
+    provider: Provider, candidates: list[str]
 ) -> tuple[bool, ModelPrice | None]:
     """在单个供应商下依次尝试模型名的所有写法"""
     prefix = f"{provider.id}/".lower()
@@ -288,17 +274,17 @@ def _lookup_provider_candidates(
     return False, None
 
 
-def _providers_for_url(catalog: _Catalog, base_url: str | None) -> list[_Provider]:
+def _providers_for_url(catalog: Catalog, base_url: str | None) -> list[Provider]:
     """按接口地址找出可能的供应商，路径匹配度高的排在前面"""
-    host, path = _split_url(base_url)
+    host, path = split_url(base_url)
     if not host:
         return []
     candidates = catalog.providers_by_host.get(host)
     if not candidates:
         return []
 
-    def score(provider: _Provider) -> int:
-        _, provider_path = _split_url(provider.api)
+    def score(provider: Provider) -> int:
+        _, provider_path = split_url(provider.api)
         if provider_path and path:
             if provider_path == path:
                 return 3
@@ -312,8 +298,8 @@ def _providers_for_url(catalog: _Catalog, base_url: str | None) -> list[_Provide
 
 
 def _pick_provider(
-    items: list[tuple[_Provider, ModelPrice]],
-) -> tuple[_Provider, ModelPrice]:
+    items: list[tuple[Provider, ModelPrice]],
+) -> tuple[Provider, ModelPrice]:
     """多个供应商都有同一模型时，优先选官方或常见供应商"""
     by_id = {provider.id: (provider, price) for provider, price in items}
     for provider_id in PREFERRED_PROVIDERS:
@@ -322,11 +308,11 @@ def _pick_provider(
     return sorted(items, key=lambda item: item[0].id)[0]
 
 
-def _resolve_price(
-    catalog: _Catalog, model: str, base_url: str | None
+def resolve_price(
+    catalog: Catalog, model: str, base_url: str | None
 ) -> tuple[bool, ModelPrice | None]:
     """解析模型对应的单价，返回是否找到模型以及单价"""
-    candidates = _model_candidates(model)
+    candidates = model_candidates(model)
     if not candidates:
         return False, None
 
@@ -346,7 +332,7 @@ def _resolve_price(
         )
         if provider is None:
             continue
-        found, price = _lookup_provider_candidates(provider, _model_candidates(rest))
+        found, price = _lookup_provider_candidates(provider, model_candidates(rest))
         if found:
             return True, price
 
@@ -357,7 +343,7 @@ def _resolve_price(
         ) or catalog.models_by_id_lower.get(candidate.lower())
         if not providers:
             continue
-        priced: list[tuple[_Provider, ModelPrice]] = []
+        priced: list[tuple[Provider, ModelPrice]] = []
         for provider in providers:
             found, price = _lookup_model(provider, candidate)
             if found and price is not None:
@@ -367,7 +353,7 @@ def _resolve_price(
     return False, None
 
 
-def _calculate_cost(
+def calculate_cost(
     price: ModelPrice,
     *,
     input_tokens: int,
@@ -413,6 +399,20 @@ def _calculate_cost(
     return cost.quantize(_COST_UNIT, rounding=ROUND_HALF_UP)
 
 
+# models.dev 公开价格目录，提供各供应商与模型的美金单价（每百万 token）
+MODELS_DEV_URL = "https://models.dev/api.json"
+CACHE_PATH = BASE_DIR / "data" / "models_dev.json"
+ETAG_PATH = BASE_DIR / "data" / "models_dev.etag"
+
+# 目录刷新间隔与首次失败后的重试间隔（秒）
+REFRESH_INTERVAL = 6 * 60 * 60
+RETRY_INTERVAL = 5 * 60
+REQUEST_TIMEOUT = 30.0
+
+_catalog: Catalog | None = None
+_etag: str | None = None
+
+
 def estimate_cost(
     model: str,
     *,
@@ -426,10 +426,10 @@ def estimate_cost(
     catalog = _catalog
     if catalog is None:
         return None
-    found, price = _resolve_price(catalog, model, base_url)
+    found, price = resolve_price(catalog, model, base_url)
     if not found or price is None:
         return None
-    return _calculate_cost(
+    return calculate_cost(
         price,
         input_tokens=input_tokens,
         output_tokens=output_tokens,
@@ -438,12 +438,12 @@ def estimate_cost(
     )
 
 
-def _parse_catalog_bytes(content: bytes) -> _Catalog:
+def _parse_catalog_bytes(content: bytes) -> Catalog:
     """解析价格目录 JSON 字节并建立索引"""
     raw = json.loads(content)
     if not isinstance(raw, dict) or not raw:
         raise ValueError("models.dev 价格目录为空或格式不正确")
-    return _build_catalog(raw)
+    return build_catalog(raw)
 
 
 def _read_etag() -> str | None:

@@ -2,11 +2,12 @@ import asyncio
 import logging
 from datetime import datetime
 
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.common.exceptions import BusinessException
+from app.common.pagination import paginate
 from app.common.response import PageResponse
 from app.database import AsyncSessionLocal
 from app.models.base import utc_now
@@ -273,26 +274,20 @@ async def get_reservation_page_list(
     if status is not None:
         conditions.append(Reservation.status == status)
 
-    count_stmt = select(func.count()).select_from(Reservation)
-    if conditions:
-        count_stmt = count_stmt.where(*conditions)
-    total = (await db.execute(count_stmt)).scalar_one()
-
     # selectinload 预加载关联对象，避免逐个 item.user 触发懒加载报错
-    list_stmt = (
-        select(Reservation)
-        .options(
+    total, items = await paginate(
+        db,
+        Reservation,
+        page=page,
+        page_size=page_size,
+        conditions=conditions,
+        order_by=(Reservation.id.desc(),),
+        options=(
             selectinload(Reservation.user),
             selectinload(Reservation.lab),
             selectinload(Reservation.equipment),
-        )
-        .where(*conditions)
-        .order_by(Reservation.id.desc())
-        .offset((page - 1) * page_size)
-        .limit(page_size)
+        ),
     )
-    items = (await db.execute(list_stmt)).scalars().all()
-
     return PageResponse(
         list=[_to_response(item) for item in items],
         total=total,

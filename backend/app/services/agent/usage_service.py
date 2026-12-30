@@ -9,6 +9,7 @@ from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.exceptions import BusinessException
+from app.common.pagination import paginate
 from app.common.response import PageResponse
 from app.config import settings
 from app.models.ai import AiLlmCall, AiUsageLog
@@ -19,7 +20,7 @@ from app.schemas.ai import (
     UsageLogResponse,
     UsageStatsResponse,
 )
-from app.services import models_dev_service
+from app.services.agent import models_dev_service
 from app.utils.datetime_utils import local_date_to_utc_naive, to_local_str
 
 logger = logging.getLogger(__name__)
@@ -265,19 +266,14 @@ async def get_usage_page_list(
         cache_hit=cache_hit,
         model=model,
     )
-    count_stmt = select(func.count()).select_from(AiUsageLog)
-    if conditions:
-        count_stmt = count_stmt.where(*conditions)
-    total = (await db.execute(count_stmt)).scalar_one()
-
-    list_stmt = (
-        select(AiUsageLog)
-        .where(*conditions)
-        .order_by(AiUsageLog.id.desc())
-        .offset((page - 1) * page_size)
-        .limit(page_size)
+    total, rows = await paginate(
+        db,
+        AiUsageLog,
+        page=page,
+        page_size=page_size,
+        conditions=conditions,
+        order_by=(AiUsageLog.id.desc(),),
     )
-    rows = (await db.execute(list_stmt)).scalars().all()
     return PageResponse(
         list=[_to_usage_response(item) for item in rows],
         total=total,

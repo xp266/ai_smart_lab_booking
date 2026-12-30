@@ -1,8 +1,9 @@
-from sqlalchemy import func, or_, select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.exceptions import BusinessException
+from app.common.pagination import paginate
 from app.common.response import PageResponse
 from app.models.user import User
 from app.schemas.user import (
@@ -65,22 +66,14 @@ async def get_user_page_list(
         keyword = f"%{key_words}%"
         conditions.append(or_(User.name.like(keyword), User.username.like(keyword)))
 
-    # 总数单独查一次，用于前端计算分页
-    count_stmt = select(func.count()).select_from(User)
-    if conditions:
-        count_stmt = count_stmt.where(*conditions)
-    total = (await db.execute(count_stmt)).scalar_one()
-
-    # 按 id 倒序，分页取当前页数据
-    list_stmt = (
-        select(User)
-        .where(*conditions)
-        .order_by(User.id.desc())
-        .offset((page - 1) * page_size)
-        .limit(page_size)
+    total, items = await paginate(
+        db,
+        User,
+        page=page,
+        page_size=page_size,
+        conditions=conditions,
+        order_by=(User.id.desc(),),
     )
-    items = (await db.execute(list_stmt)).scalars().all()
-
     return PageResponse(
         list=[UserResponse.model_validate(item) for item in items],
         total=total,

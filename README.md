@@ -116,11 +116,12 @@ python -m unittest discover -s tests -v
 ai_smart_lab_booking/
 ├── backend/                  # FastAPI 后端
 │   ├── app/
-│   │   ├── api/              # API 接口定义与响应封装
+│   │   ├── api/              # API 接口定义与路由聚合
 │   │   ├── services/         # 业务逻辑层
+│   │   │   └── agent/        # Agent 对话、工具、知识库、用量与模型价格
 │   │   ├── models/           # SQLAlchemy ORM 模型
 │   │   ├── schemas/          # Pydantic 请求与响应模型
-│   │   ├── common/           # 统一响应结构、全局异常处理
+│   │   ├── common/           # 统一响应、分页与全局异常处理
 │   │   ├── dependencies/     # JWT 鉴权、管理员校验依赖等
 │   │   ├── utils/            # 时间、JWT、密码工具
 │   │   ├── config.py         # 配置加载与启动校验

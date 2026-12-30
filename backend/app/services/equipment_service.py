@@ -1,9 +1,10 @@
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.common.exceptions import BusinessException
+from app.common.pagination import paginate
 from app.common.response import PageResponse
 from app.models.equipment import Equipment
 from app.models.lab import Lab
@@ -48,22 +49,16 @@ async def get_equipment_page_list(
     if key_words:
         conditions.append(Equipment.name.like(f"%{key_words}%"))
 
-    count_stmt = select(func.count()).select_from(Equipment)
-    if conditions:
-        count_stmt = count_stmt.where(*conditions)
-    total = (await db.execute(count_stmt)).scalar_one()
-
     # selectinload 预加载所属实验室，避免逐个 item.lab 触发懒加载报错
-    list_stmt = (
-        select(Equipment)
-        .options(selectinload(Equipment.lab))
-        .where(*conditions)
-        .order_by(Equipment.id.desc())
-        .offset((page - 1) * page_size)
-        .limit(page_size)
+    total, items = await paginate(
+        db,
+        Equipment,
+        page=page,
+        page_size=page_size,
+        conditions=conditions,
+        order_by=(Equipment.id.desc(),),
+        options=(selectinload(Equipment.lab),),
     )
-    items = (await db.execute(list_stmt)).scalars().all()
-
     return PageResponse(
         list=[_to_response(item) for item in items],
         total=total,

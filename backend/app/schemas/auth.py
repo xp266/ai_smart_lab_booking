@@ -1,6 +1,7 @@
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
 from app.schemas.user import UserResponse
+from app.schemas.validators import check_password_bytes, empty_to_none, strip_text
 from app.utils.password import MAX_PASSWORD_BYTES
 
 
@@ -14,9 +15,7 @@ class LoginRequest(BaseModel):
     @classmethod
     def _strip_account(cls, value: object) -> object:
         """去除首尾空白"""
-        if isinstance(value, str):
-            return value.strip()
-        return value
+        return strip_text(value)
 
 
 class LoginResponse(BaseModel):
@@ -50,23 +49,16 @@ class RegisterRequest(BaseModel):
     @classmethod
     def _strip_username(cls, value: object) -> object:
         """去除首尾空白"""
-        if isinstance(value, str):
-            return value.strip()
-        return value
+        return strip_text(value)
 
     @field_validator("password")
     @classmethod
     def _check_password_bytes(cls, value: str) -> str:
         """bcrypt 按字节截断，中文密码需按 UTF-8 字节数校验"""
-        size = len(value.encode("utf-8"))
-        if size > MAX_PASSWORD_BYTES:
-            raise ValueError(f"密码过长，UTF-8 编码后最多 {MAX_PASSWORD_BYTES} 字节")
-        return value
+        return check_password_bytes(value)
 
     @field_validator("name", "phone", mode="before")
     @classmethod
     def _empty_to_none(cls, value: object) -> object:
         """未填写的可选字段统一转为 None，避免写入空串"""
-        if isinstance(value, str) and not value.strip():
-            return None
-        return value
+        return empty_to_none(value)
